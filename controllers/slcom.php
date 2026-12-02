@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Authenticated Second Life communications and module administration. */
 final class slcom extends controller
 {
-    private const VERSION = '1.0.1';
+    private const VERSION = '1.0.2';
     private const MAX_BODY_SIZE = 8192;
     private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay'];
 
@@ -42,8 +42,9 @@ final class slcom extends controller
                         if ($id === false || $id === null) {
                             throw new RuntimeException('Invalid relay ID.');
                         }
-                        $this->ping_relay($model, $id, $ping_stage);
-                        $success = 'Authenticated relay PONG verified.';
+                        $ping_stage = 'queue persistence';
+                        $command = $model->queue_ping($id);
+                        $success = 'PING queued: ' . $command . '. Awaiting relay PONG.';
                         break;
                     case 'install_sql':
                         if ($state !== 'missing') {
@@ -85,11 +86,12 @@ final class slcom extends controller
                 'name' => 'Second Life Communications',
                 'slug' => 'slcom',
                 'version' => self::VERSION,
-                'schema_version' => '1.0.0',
+                'schema_version' => '1.0.1',
             ],
             'database_state' => $state,
             'relay_count' => $state === 'current' ? $model->relay_count() : 0,
             'relays' => $state === 'current' ? $model->get_relays() : [],
+            'commands' => $state === 'current' ? $model->get_commands() : [],
             'csrf_token' => $this->csrf_token(),
             'error' => $error,
             'success' => $success,
@@ -142,104 +144,6 @@ final class slcom extends controller
         return $secret;
     }
 
-    /** Send an authenticated, destination-pinned ping to a registered relay. */
-    private function ping_relay(object $model, int $id, string &$stage): void
-    {
-        $stage = 'private credential configuration';
-        $secret = $this->relay_secret();
-        if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY') {
-            throw new RuntimeException('Private key not configured.');
-        }
-        $stage = 'relay database lookup';
-        $relay = null;
-        foreach ($model->get_relays() as $record) {
-            if ((int) $record['id'] === $id) {
-                $relay = $record;
-                break;
-            }
-        }
-        $stage = 'registered endpoint / UUID / shard validation';
-        $endpoint = $relay['endpoint'] ?? null;
-        $target = $relay['object_uuid'] ?? '';
-        if (!$this->valid_endpoint($endpoint) || !$this->valid_uuid($target)
-            || ($relay['shard'] ?? '') !== 'Production') {
-            throw new RuntimeException('Relay endpoint not registered.');
-        }
-        $stage = 'heartbeat freshness validation';
-        $last = strtotime(($relay['last_seen'] ?? '') . ' UTC');
-        if ($last === false || time() - $last > 180 || $last > time() + 30) {
-            throw new RuntimeException('Relay registration is stale.');
-        }
-
-        // Resolve and pin a public IPv4 address; do not follow redirects or proxies.
-        $stage = 'DNS IPv4 resolution';
-        $host = parse_url($endpoint, PHP_URL_HOST);
-        $addresses = gethostbynamel($host);
-        if (!$addresses) {
-            throw new RuntimeException('Relay DNS resolution failed.');
-        }
-        $stage = 'public IPv4 destination validation';
-        foreach ($addresses as $address) {
-            if (!filter_var($address, FILTER_VALIDATE_IP,
-                FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)) {
-                throw new RuntimeException('Non-public relay destination.');
-            }
-        }
-        $stage = 'HMAC request construction';
-        $nonce = bin2hex(random_bytes(16));
-        $signed = time() . '|' . $nonce . '|' . $target . '|ping';
-        $body = $signed . '|' . base64_encode(hash_hmac('sha256', $signed, $secret, true));
-        $reply = '';
-        $stage = 'PHP cURL initialization';
-        $curl = curl_init($endpoint);
-        if ($curl === false) {
-            throw new RuntimeException('Unable to initialize relay transport.');
-        }
-        $stage = 'cURL secure transport configuration';
-        $configured = curl_setopt_array($curl, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $body,
-            CURLOPT_HTTPHEADER => ['Content-Type: text/plain'],
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS_STR => 'HTTPS',
-            CURLOPT_PROXY => '',
-            CURLOPT_RESOLVE => [$host . ':12043:' . $addresses[0]],
-            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 12,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$reply): int {
-                if (strlen($reply) + strlen($chunk) > 512) {
-                    return 0;
-                }
-                $reply .= $chunk;
-                return strlen($chunk);
-            },
-        ]);
-        if (!$configured) {
-            throw new RuntimeException('Secure transport configuration failed.');
-        }
-        $stage = 'outbound HTTPS request';
-        $ok = curl_exec($curl);
-        $errno = curl_errno($curl);
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        unset($curl);
-        if ($ok === false) {
-            $stage = 'outbound HTTPS transport (cURL error ' . $errno . ')';
-            throw new RuntimeException('Relay transport failed.');
-        }
-        if ($status !== 200) {
-            $stage = 'relay HTTP response (HTTP ' . $status . ')';
-            throw new RuntimeException('Relay rejected request.');
-        }
-        $stage = 'PONG HMAC / nonce / UUID verification';
-        $expected = 'pong|' . $nonce . '|' . $target;
-        $expected .= '|' . base64_encode(hash_hmac('sha256', $expected, $secret, true));
-        if (!hash_equals($expected, $reply)) {
-            throw new RuntimeException('Relay PONG verification failed.');
-        }
-    }
     /* [End AI:GPT-6.2] */
 
     /** Read a bounded JSON object containing an action. */
@@ -304,7 +208,25 @@ final class slcom extends controller
         }
         /* [End AI:GPT-6.2] */
         try {
-            $this->model('slcom_model')->heartbeat($relay);
+            $model = $this->model('slcom_model');
+            $model->heartbeat($relay);
+            $command = null;
+            $acknowledged = null;
+            // Legacy scripts still receive an ordinary heartbeat response.
+            if (($request['queue_protocol'] ?? null) === '1') {
+                if ($model->databaseState() === 'current') {
+                    if (array_key_exists('pong', $request)) {
+                        $pong = $request['pong'];
+                        if (!is_string($pong) || !$this->valid_uuid($pong)) {
+                            $this->deny();
+                        }
+                        if ($model->acknowledge_ping($relay, $pong)) {
+                            $acknowledged = $pong;
+                        }
+                    }
+                    $command = $model->pending_command($relay);
+                }
+            }
         } catch (Throwable $exception) {
             error_log('[SLCOM] Heartbeat persistence failed: ' . get_class($exception));
             $this->respond(['status' => 'error', 'service' => 'SLCOM', 'action' => 'heartbeat'], 500);
@@ -316,6 +238,9 @@ final class slcom extends controller
             'action' => 'heartbeat',
             'persisted' => true,
             'endpoint_registered' => isset($relay['endpoint']),
+            'queue_ready' => ($request['queue_protocol'] ?? null) === '1' && $model->databaseState() === 'current',
+            'command' => $command,
+            'acknowledged' => $acknowledged,
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }

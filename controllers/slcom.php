@@ -7,7 +7,7 @@ final class slcom extends controller
 {
     private const VERSION = '1.0.1';
     private const MAX_BODY_SIZE = 8192;
-    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data'];
+    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay'];
 
     /** Deny public module navigation. */
     public function index(array $params = []): never
@@ -32,6 +32,18 @@ final class slcom extends controller
                     throw new InvalidArgumentException('Invalid administrative action.');
                 }
                 switch ($action) {
+                    case 'ping_relay':
+                        if ($state !== 'current') {
+                            throw new RuntimeException('Current schema required.');
+                        }
+                        $id = filter_var($_POST['relay_id'] ?? null, FILTER_VALIDATE_INT,
+                            ['options' => ['min_range' => 1]]);
+                        if ($id === false || $id === null) {
+                            throw new RuntimeException('Invalid relay ID.');
+                        }
+                        $this->ping_relay($model, $id);
+                        $success = 'Authenticated relay PONG verified.';
+                        break;
                     case 'install_sql':
                         if ($state !== 'missing') {
                             throw new RuntimeException('Installation not required.');
@@ -97,7 +109,7 @@ final class slcom extends controller
     /** Fail closed unless the transport and shared credential are valid. */
     private function authenticate(): void
     {
-        $secret = 'YOUR_PRIVATE_API_KEY';
+        $secret = $this->relay_secret();
         if (!in_array(strtolower($_SERVER['HTTPS'] ?? ''), ['on', '1'], true)
             || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
             || ($_SERVER['HTTP_X_SECONDLIFE_SHARD'] ?? '') !== 'Production'
@@ -115,6 +127,91 @@ final class slcom extends controller
             $this->deny();
         }
     }
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /** Private credential shared only with the relay. */
+    private function relay_secret(): string
+    {
+        $secret = 'YOUR_PRIVATE_API_KEY';
+        return $secret;
+    }
+
+    /** Send an authenticated, destination-pinned ping to a registered relay. */
+    private function ping_relay(object $model, int $id): void
+    {
+        $secret = $this->relay_secret();
+        if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY') {
+            throw new RuntimeException('Private key not configured.');
+        }
+        $relay = null;
+        foreach ($model->get_relays() as $record) {
+            if ((int) $record['id'] === $id) {
+                $relay = $record;
+                break;
+            }
+        }
+        $endpoint = $relay['endpoint'] ?? null;
+        $target = $relay['object_uuid'] ?? '';
+        if (!$this->valid_endpoint($endpoint) || !$this->valid_uuid($target)
+            || ($relay['shard'] ?? '') !== 'Production') {
+            throw new RuntimeException('Relay endpoint not registered.');
+        }
+        $last = strtotime(($relay['last_seen'] ?? '') . ' UTC');
+        if ($last === false || time() - $last > 180 || $last > time() + 30) {
+            throw new RuntimeException('Relay registration is stale.');
+        }
+
+        // Resolve and pin a public IPv4 address; do not follow redirects or proxies.
+        $host = parse_url($endpoint, PHP_URL_HOST);
+        $addresses = gethostbynamel($host);
+        if (!$addresses) {
+            throw new RuntimeException('Relay DNS resolution failed.');
+        }
+        foreach ($addresses as $address) {
+            if (!filter_var($address, FILTER_VALIDATE_IP,
+                FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)) {
+                throw new RuntimeException('Non-public relay destination.');
+            }
+        }
+        $nonce = bin2hex(random_bytes(16));
+        $signed = time() . '|' . $nonce . '|' . $target . '|ping';
+        $body = $signed . '|' . base64_encode(hash_hmac('sha256', $signed, $secret, true));
+        $reply = '';
+        $curl = curl_init($endpoint);
+        if ($curl === false) {
+            throw new RuntimeException('Unable to initialize relay transport.');
+        }
+        curl_setopt_array($curl, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_HTTPHEADER => ['Content-Type: text/plain'],
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS_STR => 'HTTPS',
+            CURLOPT_PROXY => '',
+            CURLOPT_RESOLVE => [$host . ':12043:' . $addresses[0]],
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$reply): int {
+                if (strlen($reply) + strlen($chunk) > 512) {
+                    return 0;
+                }
+                $reply .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        $ok = curl_exec($curl);
+        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        unset($curl);
+        $expected = 'pong|' . $nonce . '|' . $target;
+        $expected .= '|' . base64_encode(hash_hmac('sha256', $expected, $secret, true));
+        if ($ok === false || $status !== 200 || !hash_equals($expected, $reply)) {
+            throw new RuntimeException('Relay PONG verification failed.');
+        }
+    }
+    /* [End AI:GPT-6.2] */
 
     /** Read a bounded JSON object containing an action. */
     private function read_request(): array

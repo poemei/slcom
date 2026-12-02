@@ -19,3 +19,6 @@ Committed baseline reconstructed from conversation; not a deployed-source export
 
 NEXT
 Register the secure inbound URL in existing slcom_relays.endpoint, validate destination before any outbound PHP request, then implement authenticated inbound request handling. Verify recovery and denial cases. Subscriber, Distributor and HUD scripts remain planned, not implemented.
+
+2026-12-02 — ENDPOINT REGISTRATION IMPLEMENTATION
+Model, controller and Communications.lsl updates committed and retrieved for verification. Relay script now 1.0.1. PHP module remains 1.0.1 during qualification; schema unchanged. Optional heartbeat endpoint is persisted; explicit null clears it; omitted field preserves it. Controller restricts capability URL syntax; no outbound PHP requests enabled. LSL reports registration acknowledgement. Deployment and runtime qualification pending. Restore private credentials locally; never commit them. Next: verify registration in admin, then design authenticated PHP-initiated requests with outbound destination validation.

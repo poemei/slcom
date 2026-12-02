@@ -63,7 +63,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <?php elseif (!$relays): ?><p>No communications relays registered.</p>
 <?php else: ?>
 <table class="slcom-table">
-<thead><tr><th>ID</th><th>Object</th><th>Region</th><th>Last Seen (UTC)</th><th>Heartbeats</th><th>Inbound Endpoint</th></tr></thead>
+<thead><tr><th>ID</th><th>Object</th><th>Region</th><th>Last Seen (UTC)</th><th>Heartbeats</th><th>Inbound Endpoint</th><th>Test</th></tr></thead>
 <tbody>
 <?php foreach ($relays as $relay): ?>
 <tr>
@@ -74,6 +74,18 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <td><?= $escape($relay['last_seen']) ?></td>
 <td><?= $escape($relay['heartbeat_count']) ?></td>
 <td><?= empty($relay['endpoint']) ? 'Not registered' : 'Registered' ?></td>
+<td>
+<?php /* [AI:GPT-6.2 | 2026-12-02] */ ?>
+<?php if (!empty($relay['endpoint'])): ?>
+<form method="post" action="/admin/slcom?tab=relays">
+<input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
+<input type="hidden" name="action" value="ping_relay">
+<input type="hidden" name="relay_id" value="<?= $escape($relay['id']) ?>">
+<button type="submit">Ping Relay</button>
+</form>
+<?php else: ?>Unavailable<?php endif; ?>
+<?php /* [End AI:GPT-6.2] */ ?>
+</td>
 </tr>
 <?php endforeach; ?>
 </tbody></table>

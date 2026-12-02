@@ -86,16 +86,17 @@ final class slcom_model extends model
     {
         $this->query(
             'INSERT INTO slcom_relays (
-                object_uuid, owner_uuid, object_name, region, shard,
+                object_uuid, owner_uuid, object_name, region, shard, endpoint,
                 first_seen, last_seen, heartbeat_count
             ) VALUES (
-                :object_uuid, :owner_uuid, :object_name, :region, :shard,
+                :object_uuid, :owner_uuid, :object_name, :region, :shard, :endpoint,
                 UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1
             ) ON DUPLICATE KEY UPDATE
                 owner_uuid = VALUES(owner_uuid),
                 object_name = VALUES(object_name),
                 region = VALUES(region),
                 shard = VALUES(shard),
+                endpoint = IF(:endpoint_supplied = 1, VALUES(endpoint), endpoint),
                 last_seen = UTC_TIMESTAMP(),
                 heartbeat_count = heartbeat_count + 1',
             [
@@ -104,6 +105,8 @@ final class slcom_model extends model
                 'object_name' => $relay['object_name'],
                 'region' => $relay['region'],
                 'shard' => $relay['shard'],
+                'endpoint' => $relay['endpoint'] ?? null,
+                'endpoint_supplied' => array_key_exists('endpoint', $relay) ? 1 : 0,
             ]
         );
     }

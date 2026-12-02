@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS slcom_subscribers (
     KEY idx_subscribed (subscribed)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS slcom_distribution (
+    command_uuid CHAR(36) NOT NULL,
+    avatar_uuid CHAR(36) NOT NULL,
+    message VARCHAR(600) NOT NULL,
+    PRIMARY KEY (command_uuid),
+    KEY idx_avatar (avatar_uuid),
+    CONSTRAINT fk_slcom_distribution_command FOREIGN KEY (command_uuid) REFERENCES slcom_commands(command_uuid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS slcom_schema (
     id TINYINT UNSIGNED NOT NULL,
     schema_version VARCHAR(32) NOT NULL,
@@ -45,6 +54,6 @@ CREATE TABLE IF NOT EXISTS slcom_schema (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO slcom_schema (id, schema_version)
-VALUES (1, '1.0.2')
+VALUES (1, '1.0.3')
 ON DUPLICATE KEY UPDATE id = 1;
 /* [End AI:GPT-6.2] */

@@ -7,7 +7,7 @@ final class slcom extends controller
 {
     private const VERSION = '1.0.5';
     private const MAX_BODY_SIZE = 8192;
-    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay', 'distribute', 'hud_pair'];
+    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay', 'distribute'];
 
     /** Deny public module navigation. */
     public function index(array $params = []): never
@@ -23,7 +23,6 @@ final class slcom extends controller
         $state = $model->databaseState();
         $error = null;
         $success = null;
-        $hud_token = null;
         $ping_stage = 'administrative validation';
 
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -34,14 +33,6 @@ final class slcom extends controller
                     throw new InvalidArgumentException('Invalid administrative action.');
                 }
                 switch ($action) {
-                    case 'hud_pair':
-                        $avatar = $_POST['avatar_uuid'] ?? '';
-                        if (!is_string($avatar) || !$this->valid_uuid($avatar)) {
-                            throw new RuntimeException('Invalid avatar UUID.');
-                        }
-                        $hud_token = $this->hud_token(strtolower($avatar));
-                        $success = 'HUD pairing code generated. Send it privately to the verified avatar.';
-                        break;
                     case 'distribute':
                         if ($state !== 'current') {
                             throw new RuntimeException('Current schema required.');
@@ -118,7 +109,6 @@ final class slcom extends controller
             'commands' => $state === 'current' ? $model->get_commands() : [],
             'subscribers' => $state === 'current' ? $model->get_subscribers() : [],
             'subscriber_count' => $state === 'current' ? $model->subscriber_count() : 0,
-            'hud_token' => $hud_token,
             'csrf_token' => $this->csrf_token(),
             'error' => $error,
             'success' => $success,
@@ -142,17 +132,7 @@ final class slcom extends controller
     }
 
     /* [AI:GPT-6.2 | 2026-12-02] */
-    /** Avatar-scoped HUD credential, separate from relay authentication. */
-    private function hud_token(string $avatar): string
-    {
-        $secret = $this->relay_secret();
-        if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY') {
-            throw new RuntimeException('Private key not configured.');
-        }
-        return hash_hmac('sha256', 'slcom:hud:v1:' . $avatar, $secret);
-    }
-
-    /** Public HUD endpoint; only avatar-scoped operations are permitted. */
+    /** Public HUD endpoint; registered relay and declared owner scope subscription operations. */
     public function hud(array $params = []): never
     {
         if ($params !== []
@@ -167,12 +147,25 @@ final class slcom extends controller
         $avatar = strtolower($_SERVER['HTTP_X_SECONDLIFE_OWNER_KEY']);
         $request = $this->read_request();
         $action = $request['action'];
-        $token = $_SERVER['HTTP_X_SLCOM_HUD'] ?? '';
+        $relay = $request['relay'] ?? null;
         try {
-            if (!hash_equals($this->hud_token($avatar), $token)) {
+            if (!is_string($relay) || !$this->valid_uuid($relay)) {
                 $this->deny();
             }
             $model = $this->model('slcom_model');
+            $registered = false;
+            foreach ($model->get_relays() as $record) {
+                if (strtolower($record['object_uuid']) === strtolower($relay)
+                    && $record['shard'] === 'Production') {
+                    $registered = true;
+                    break;
+                }
+            }
+            if (!$registered) {
+                $this->deny();
+            }
+            // Public relay UUID is a routing identifier, not an authentication secret.
+            // Owner headers are simulator metadata, not cryptographic identity proof.
             if ($model->databaseState() !== 'current') {
                 $this->respond(['status' => 'error', 'service' => 'SLCOM-HUD'], 503);
             }

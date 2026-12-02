@@ -15,7 +15,8 @@
         "README.md",
         "sql/patches/1.0.0-to-1.0.1.sql",
         "sql/patches/1.0.1-to-1.0.2.sql",
-        "sql/patches/1.0.2-to-1.0.3.sql"
+        "sql/patches/1.0.2-to-1.0.3.sql",
+        "sql/patches/1.0.1-to-1.0.3.sql"
     ],
     "routes": [
         "index",

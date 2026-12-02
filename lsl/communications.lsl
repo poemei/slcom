@@ -1,10 +1,10 @@
 /*
  * Sparkles Entertainment
- * communications.lsl v1.0.5
+ * communications.lsl v1.0.6
  * HTTPS / JSON command polling
  */
 // [AI:GPT-6.2 | 2026-12-02]
-string VERSION = "1.0.5";
+string VERSION = "1.0.6";
 string ENDPOINT = "https://sparklesent.org/slcom/api";
 string SECRET = "YOUR_PRIVATE_API_KEY";
 integer HEARTBEAT_INTERVAL = 60;
@@ -100,6 +100,7 @@ default
         pendingPong = llLinksetDataRead("slcom:queue:pong");
         updateHoverText();
         llOwnerSay("Sparkles Entertainment Relay v" + VERSION + "\nInitializing HTTPS communications...");
+        llOwnerSay("Relay UUID: " + (string)llGetKey());
         sendHeartbeat();
         llSetTimerEvent(5.0);
     }
@@ -132,6 +133,7 @@ default
     touch_start(integer total_number)
     {
         if (llDetectedKey(0) != llGetOwner()) return;
+        llOwnerSay("Relay UUID: " + (string)llGetKey());
         llOwnerSay("SLCOM v" + VERSION + "\nOnline: " + (string)online
             + "\nQueue ready: " + (string)queueReady + "\nFailures: " + (string)failures
             + "\nLast contact: " + (string)lastContact);

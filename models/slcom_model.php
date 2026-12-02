@@ -254,6 +254,14 @@ final class slcom_model extends model
         );
     }
 
+    /** Read subscription status for a verified HUD owner. */
+    public function subscription_status(string $avatar): bool
+    {
+        $row = $this->fetch('SELECT subscribed FROM slcom_subscribers WHERE avatar_uuid = :avatar',
+            ['avatar' => $avatar]);
+        return (int) ($row['subscribed'] ?? 0) === 1;
+    }
+
     /** List current subscribers and explicit opt-outs for administration. */
     public function get_subscribers(): array
     {

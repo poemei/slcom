@@ -1,8 +1,8 @@
 {
     "name": "Second Life Communications",
     "module": "slcom",
-    "version": "1.0.1",
-    "schema_version": "1.0.0",
+    "version": "1.0.2",
+    "schema_version": "1.0.1",
     "description": "Authenticated communications between Sparkles Entertainment and Second Life.",
     "creator": "Sparkles Entertainment",
     "domain": "sparklesent.org",
@@ -12,7 +12,8 @@
         "models/slcom_model.php",
         "views/admin/index.php",
         "sql/schema.sql",
-        "README.md"
+        "README.md",
+        "sql/patches/1.0.0-to-1.0.1.sql"
     ],
     "routes": [
         "index",
@@ -20,7 +21,8 @@
     ],
     "database_tables": [
         "slcom_schema",
-        "slcom_relays"
+        "slcom_relays",
+        "slcom_commands"
     ],
     "migrations": {}
 }

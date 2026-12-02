@@ -1,7 +1,7 @@
 {
     "name": "Second Life Communications",
     "module": "slcom",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "schema_version": "1.0.3",
     "description": "Authenticated communications between Sparkles Entertainment and Second Life.",
     "creator": "Sparkles Entertainment",
@@ -20,7 +20,8 @@
     ],
     "routes": [
         "index",
-        "api"
+        "api",
+        "hud"
     ],
     "database_tables": [
         "slcom_schema",

@@ -5,11 +5,11 @@ declare(strict_types=1);
 /** Relay persistence and module-owned database lifecycle. */
 final class slcom_model extends model
 {
-    private const VERSION = '1.0.3';
-    private const SCHEMA_VERSION = '1.0.2';
+    private const VERSION = '1.0.4';
+    private const SCHEMA_VERSION = '1.0.3';
     private const STATE_TABLE = 'slcom_schema';
     private const RELAY_TABLE = 'slcom_relays';
-    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE, 'slcom_commands', 'slcom_subscribers'];
+    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE, 'slcom_commands', 'slcom_subscribers', 'slcom_distribution'];
 
     /** Return module information. */
     public function getModuleInformation(): array
@@ -36,7 +36,7 @@ final class slcom_model extends model
             return 'invalid';
         }
         if ($current === self::SCHEMA_VERSION) {
-            return $this->tableExists('slcom_commands') && $this->tableExists('slcom_subscribers') ? 'current' : 'invalid';
+            return $this->tableExists('slcom_commands') && $this->tableExists('slcom_subscribers') && $this->tableExists('slcom_distribution') ? 'current' : 'invalid';
         }
         return $this->patchFile($current, self::SCHEMA_VERSION) !== null ? 'update' : 'invalid';
     }
@@ -134,15 +134,18 @@ final class slcom_model extends model
     }
 
     /** Return one pending command; delivery is retried until acknowledged. */
-    public function pending_command(array $relay): ?array
+    public function pending_command(array $relay, bool $distribution = false): ?array
     {
         $row = $this->fetch(
-            "SELECT c.command_uuid AS id, c.command AS action
+            "SELECT c.command_uuid AS id, c.command AS action, d.avatar_uuid AS avatar, d.message
              FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             LEFT JOIN slcom_distribution d ON d.command_uuid = c.command_uuid
+             LEFT JOIN slcom_subscribers s ON s.avatar_uuid = d.avatar_uuid
              WHERE r.object_uuid = :object AND r.owner_uuid = :owner
                AND c.relay_owner_uuid = r.owner_uuid AND c.acknowledged_at IS NULL
+               AND (c.command = 'ping' OR (:distribution = 1 AND c.command = 'distribute' AND s.subscribed = 1))
              ORDER BY c.created_at, c.command_uuid LIMIT 1",
-            ['object' => $relay['object_uuid'], 'owner' => $relay['owner_uuid']]
+            ['object' => $relay['object_uuid'], 'owner' => $relay['owner_uuid'], 'distribution' => $distribution ? 1 : 0]
         );
         return $row ?: null;
     }
@@ -166,6 +169,64 @@ final class slcom_model extends model
             $params
         );
     }
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /** Queue an announcement for each currently opted-in avatar. */
+    public function queue_distribution(int $id, string $message): int
+    {
+        $relay = $this->fetch('SELECT id, owner_uuid FROM slcom_relays WHERE id = :id AND shard = :shard',
+            ['id' => $id, 'shard' => 'Production']);
+        if (!$relay) {
+            throw new RuntimeException('Relay not found.');
+        }
+        $recipients = $this->fetchAll('SELECT avatar_uuid FROM slcom_subscribers WHERE subscribed = 1') ?: [];
+        $count = 0;
+        foreach ($recipients as $recipient) {
+            $bytes = random_bytes(16);
+            $bytes[6] = chr((ord($bytes[6]) & 15) | 64);
+            $bytes[8] = chr((ord($bytes[8]) & 63) | 128);
+            $uuid = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+            $this->query('START TRANSACTION');
+            try {
+                $this->query(
+                    "INSERT INTO slcom_commands (command_uuid, relay_id, relay_owner_uuid, command, created_at)
+                     VALUES (:uuid, :id, :owner, 'distribute', UTC_TIMESTAMP())",
+                    ['uuid' => $uuid, 'id' => $id, 'owner' => $relay['owner_uuid']]
+                );
+                $this->query(
+                    'INSERT INTO slcom_distribution (command_uuid, avatar_uuid, message) VALUES (:uuid, :avatar, :message)',
+                    ['uuid' => $uuid, 'avatar' => $recipient['avatar_uuid'], 'message' => $message]
+                );
+                $this->query('COMMIT');
+                ++$count;
+            } catch (Throwable $exception) {
+                $this->query('ROLLBACK');
+                throw $exception;
+            }
+        }
+        return $count;
+    }
+
+    /** Acknowledge an IM attempt, not confirmed recipient delivery. */
+    public function acknowledge_distribution(array $relay, string $uuid): bool
+    {
+        $params = ['uuid' => $uuid, 'object' => $relay['object_uuid'], 'owner' => $relay['owner_uuid']];
+        $this->query(
+            "UPDATE slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             SET c.acknowledged_at = COALESCE(c.acknowledged_at, UTC_TIMESTAMP())
+             WHERE c.command_uuid = :uuid AND r.object_uuid = :object
+               AND r.owner_uuid = :owner AND c.relay_owner_uuid = r.owner_uuid AND c.command = 'distribute'",
+            $params
+        );
+        return (bool) $this->fetch(
+            "SELECT c.command_uuid FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             WHERE c.command_uuid = :uuid AND r.object_uuid = :object
+               AND r.owner_uuid = :owner AND c.relay_owner_uuid = r.owner_uuid
+               AND c.command = 'distribute' AND c.acknowledged_at IS NOT NULL",
+            $params
+        );
+    }
+    /* [End AI:GPT-6.2] */
 
     /** Recent command history for the protected administration view. */
     public function get_commands(): array

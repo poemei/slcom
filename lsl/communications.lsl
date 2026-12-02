@@ -1,10 +1,10 @@
 /*
  * Sparkles Entertainment
- * Communications.lsl v1.0.1
+ * Communications.lsl v1.0.2
  * HTTPS / JSON relay
  */
 // [AI:GPT-6.2 | 2026-12-02]
-string VERSION = "1.0.1";
+string VERSION = "1.0.2";
 string ENDPOINT = "https://sparklesent.org/slcom/api";
 string SECRET = "YOUR_PRIVATE_API_KEY";
 integer HEARTBEAT_INTERVAL = 60;
@@ -282,7 +282,58 @@ default
             updateHoverText();
             return;
         }
-        llHTTPResponse(id, 403, "");
+        // [AI:GPT-6.2 | 2026-12-02]
+        // Authenticate the exact body, without exposing the relay secret.
+        // Wire format: timestamp|nonce|relay UUID|ping|HMAC (base64).
+        if (method != "POST" || SECRET == "" || SECRET == "YOUR_PRIVATE_API_KEY"
+            || llStringLength(body) > 512)
+        {
+            llHTTPResponse(id, 403, "");
+            return;
+        }
+        list fields = llParseStringKeepNulls(body, ["|"], []);
+        if (llGetListLength(fields) != 5)
+        {
+            llHTTPResponse(id, 403, "");
+            return;
+        }
+        string stamp = llList2String(fields, 0);
+        string nonce = llList2String(fields, 1);
+        string target = llList2String(fields, 2);
+        string command = llList2String(fields, 3);
+        string auth = llList2String(fields, 4);
+        integer age = llGetUnixTime() - (integer)stamp;
+        string signed = stamp + "|" + nonce + "|" + target + "|" + command;
+        if (stamp != (string)((integer)stamp) || age < -30 || age > 60
+            || llStringLength(nonce) != 32
+            || target != (string)llGetKey() || command != "ping"
+            || auth != llHMAC(SECRET, signed, "sha256"))
+        {
+            llHTTPResponse(id, 403, "");
+            return;
+        }
+        string record = "slcom:ping:" + nonce;
+        if (llLinksetDataRead(record) != ""
+            || llLinksetDataWrite(record, stamp) != LINKSETDATA_OK)
+        {
+            llHTTPResponse(id, 403, "");
+            return;
+        }
+        // Bound replay storage; expired entries cannot authorize requests.
+        list records = llLinksetDataFindKeys("^slcom:ping:", 0, 0);
+        integer i;
+        for (i = 0; i < llGetListLength(records); ++i)
+        {
+            string old = llList2String(records, i);
+            if (llGetUnixTime() - (integer)llLinksetDataRead(old) > 90)
+            {
+                llLinksetDataDelete(old);
+            }
+        }
+        string reply = "pong|" + nonce + "|" + target;
+        llHTTPResponse(id, 200, reply + "|" + llHMAC(SECRET, reply, "sha256"));
+        llOwnerSay("SLCOM: Authenticated PHP ping received. PONG sent.");
+        // [End AI:GPT-6.2]
     }
 }
 // [End AI:GPT-6.2]

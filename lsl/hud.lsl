@@ -1,6 +1,6 @@
 /*
  * Sparkles Entertainment
- * hud.lsl v1.0.1
+ * hud.lsl v1.0.2
  * HTTPS subscription client with fixed relay identifier.
  */
 // [AI:GPT-6.2 | 2026-12-02]
@@ -92,13 +92,18 @@ default
         requestID = NULL_KEY;
         if (status == 403)
         {
-            llOwnerSay("Sparkles: Request rejected by server.");
+            llOwnerSay("Sparkles: HTTP 403 — request rejected by server.");
             return;
         }
-        if (status != 200 || llJsonGetValue(body, ["status"]) != "success"
+        if (status != 200)
+        {
+            llOwnerSay("Sparkles: HTTP " + (string)status + " from /slcom/hud.");
+            return;
+        }
+        if (llJsonGetValue(body, ["status"]) != "success"
             || llJsonGetValue(body, ["service"]) != "SLCOM-HUD")
         {
-            llOwnerSay("Sparkles: Service unavailable. Touch to retry.");
+            llOwnerSay("Sparkles: HTTP 200 but invalid SLCOM-HUD response. Check PHP route and JSON output.");
             return;
         }
         string stateText = "Not subscribed";

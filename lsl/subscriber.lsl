@@ -26,16 +26,13 @@ default
         for (i = 0; i < count; ++i)
         {
             key avatar = llDetectedKey(i);
-            if (avatar != llGetOwner())
-            {
-                integer pos = llListFindList(sessions, [avatar]);
-                if (pos != -1) sessions = llDeleteSubList(sessions, pos, pos + 1);
-                if (llGetListLength(sessions) >= 64)
-                    sessions = llDeleteSubList(sessions, 0, 1);
-                sessions += [avatar, llGetUnixTime() + 60];
-                llDialog(avatar, "Sparkles Entertainment\nChoose your subscription preference.",
-                    ["Subscribe", "Unsubscribe", "Cancel"], channel);
-            }
+            integer pos = llListFindList(sessions, [avatar]);
+            if (pos != -1) sessions = llDeleteSubList(sessions, pos, pos + 1);
+            if (llGetListLength(sessions) >= 64)
+                sessions = llDeleteSubList(sessions, 0, 1);
+            sessions += [avatar, llGetUnixTime() + 60];
+            llDialog(avatar, "Sparkles Entertainment\nChoose your subscription preference.",
+                ["Subscribe", "Unsubscribe", "Cancel"], channel);
         }
     }
 

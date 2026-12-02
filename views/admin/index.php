@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
-/* [AI:GPT-6.2 | 2026-12-02] */
+
+if (!theme::render('head', get_defined_vars())) {
+    require APPROOT . '/views/inc/head.php';
+}
+
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $tab = $_GET['tab'] ?? 'overview';
 if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true)) {
@@ -104,5 +108,8 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 </form>
 </div>
 <?php endif; ?>
-<?php endif; ?>
-<?php /* [End AI:GPT-6.2] */ ?>
+<?php endif; 
+if (!theme::render('foot', get_defined_vars())) {
+    require APPROOT . '/views/inc/foot.php';
+}
+?>

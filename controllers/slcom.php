@@ -1,0 +1,206 @@
+<?php
+declare(strict_types=1);
+/* [AI:GPT-6.2 | 2026-12-02] */
+
+/** Authenticated Second Life communications and module administration. */
+final class slcom extends controller
+{
+    private const VERSION = '1.0.1';
+    private const MAX_BODY_SIZE = 8192;
+    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data'];
+
+    /** Deny public module navigation. */
+    public function index(array $params = []): never
+    {
+        $this->deny();
+    }
+
+    /** Protected module administration. */
+    public function admin(array $params = []): void
+    {
+        $this->require_admin(7);
+        $model = $this->model('slcom_model');
+        $state = $model->databaseState();
+        $error = null;
+        $success = null;
+
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            $this->require_csrf();
+            $action = $_POST['action'] ?? '';
+            try {
+                if (!is_string($action) || !in_array($action, self::LIFECYCLE_ACTIONS, true)) {
+                    throw new InvalidArgumentException('Invalid administrative action.');
+                }
+                switch ($action) {
+                    case 'install_sql':
+                        if ($state !== 'missing') {
+                            throw new RuntimeException('Installation not required.');
+                        }
+                        $model->installSchema();
+                        $success = 'Database schema installed.';
+                        break;
+                    case 'update_sql':
+                        if ($state !== 'update') {
+                            throw new RuntimeException('Update not required.');
+                        }
+                        $model->updateSchema();
+                        $success = 'Database schema updated.';
+                        break;
+                    case 'delete_data':
+                        if ($state !== 'current' || ($_POST['confirm'] ?? '') !== 'DELETE') {
+                            throw new RuntimeException('Current schema and confirmation required.');
+                        }
+                        $model->deleteData();
+                        $success = 'Module data deleted.';
+                        break;
+                }
+            } catch (Throwable $exception) {
+                error_log('[SLCOM] Administrative operation failed: ' . get_class($exception));
+                $error = 'Administrative operation could not be completed.';
+                $success = null;
+            }
+            $state = $model->databaseState();
+        }
+
+        $this->view('admin/index', [
+            'module' => [
+                'name' => 'Second Life Communications',
+                'slug' => 'slcom',
+                'version' => self::VERSION,
+                'schema_version' => '1.0.0',
+            ],
+            'database_state' => $state,
+            'relay_count' => $state === 'current' ? $model->relay_count() : 0,
+            'relays' => $state === 'current' ? $model->get_relays() : [],
+            'csrf_token' => $this->csrf_token(),
+            'error' => $error,
+            'success' => $success,
+        ]);
+    }
+
+    /** Admit authenticated requests and dispatch explicit actions only. */
+    public function api(array $params = []): never
+    {
+        if ($params !== []) {
+            $this->deny();
+        }
+        $this->authenticate();
+        $request = $this->read_request();
+        switch ($request['action']) {
+            case 'heartbeat':
+                $this->heartbeat();
+            default:
+                $this->deny();
+        }
+    }
+
+    /** Fail closed unless the transport and shared credential are valid. */
+    private function authenticate(): void
+    {
+        $secret = 'YOUR_PRIVATE_API_KEY';
+        if (!in_array(strtolower($_SERVER['HTTPS'] ?? ''), ['on', '1'], true)
+            || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+            || ($_SERVER['HTTP_X_SECONDLIFE_SHARD'] ?? '') !== 'Production'
+            || !$this->valid_uuid($_SERVER['HTTP_X_SECONDLIFE_OBJECT_KEY'] ?? '')
+            || !$this->valid_uuid($_SERVER['HTTP_X_SECONDLIFE_OWNER_KEY'] ?? '')
+        ) {
+            $this->deny();
+        }
+        $credential = $_SERVER['HTTP_X_SLCOM_KEY'] ?? '';
+        if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY' || !hash_equals($secret, $credential)) {
+            $this->deny();
+        }
+        $content_type = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
+        if ($content_type !== 'application/json') {
+            $this->deny();
+        }
+    }
+
+    /** Read a bounded JSON object containing an action. */
+    private function read_request(): array
+    {
+        $body = file_get_contents('php://input', false, null, 0, self::MAX_BODY_SIZE + 1);
+        if ($body === false || $body === '' || strlen($body) > self::MAX_BODY_SIZE) {
+            $this->deny();
+        }
+        try {
+            $request = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            $this->deny();
+        }
+        if (!is_array($request) || array_is_list($request) || !isset($request['action'])
+            || !is_string($request['action'])) {
+            $this->deny();
+        }
+        return $request;
+    }
+
+    /** Validate a non-null UUID. */
+    private function valid_uuid(string $uuid): bool
+    {
+        return $uuid !== '00000000-0000-0000-0000-000000000000'
+            && preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $uuid) === 1;
+    }
+
+    /** Collect relay metadata after authentication. */
+    private function relay_metadata(): array
+    {
+        return [
+            'object_uuid' => strtolower($_SERVER['HTTP_X_SECONDLIFE_OBJECT_KEY']),
+            'owner_uuid' => strtolower($_SERVER['HTTP_X_SECONDLIFE_OWNER_KEY']),
+            'object_name' => $this->header_text($_SERVER['HTTP_X_SECONDLIFE_OBJECT_NAME'] ?? ''),
+            'region' => $this->header_text($_SERVER['HTTP_X_SECONDLIFE_REGION'] ?? ''),
+            'shard' => $_SERVER['HTTP_X_SECONDLIFE_SHARD'],
+        ];
+    }
+
+    /** Bound descriptive UTF-8 headers to the schema length. */
+    private function header_text(string $value): string
+    {
+        if (!preg_match('//u', $value)) {
+            return '';
+        }
+        $characters = preg_split('//u', trim($value), -1, PREG_SPLIT_NO_EMPTY);
+        return implode('', array_slice($characters ?: [], 0, 255));
+    }
+
+    /** Persist a heartbeat before acknowledging it. */
+    private function heartbeat(): never
+    {
+        try {
+            $this->model('slcom_model')->heartbeat($this->relay_metadata());
+        } catch (Throwable $exception) {
+            error_log('[SLCOM] Heartbeat persistence failed: ' . get_class($exception));
+            $this->respond(['status' => 'error', 'service' => 'SLCOM', 'action' => 'heartbeat'], 500);
+        }
+        $this->respond([
+            'status' => 'success',
+            'service' => 'SLCOM',
+            'version' => self::VERSION,
+            'action' => 'heartbeat',
+            'persisted' => true,
+            'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
+        ]);
+    }
+
+    /** Send JSON without caching. */
+    private function respond(array $data, int $status = 200): never
+    {
+        http_response_code($status);
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo json_encode($data, JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /** Refuse unauthorized requests without diagnostics. */
+    private function deny(): never
+    {
+        http_response_code(403);
+        header('Cache-Control: no-store');
+        header('Content-Length: 0');
+        exit;
+    }
+}
+/* [End AI:GPT-6.2] */

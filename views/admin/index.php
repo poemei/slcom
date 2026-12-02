@@ -1,0 +1,108 @@
+<?php
+declare(strict_types=1);
+/* [AI:GPT-6.2 | 2026-12-02] */
+$escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$tab = $_GET['tab'] ?? 'overview';
+if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true)) {
+    $tab = 'overview';
+}
+?>
+<style>
+.slcom-tabs { display:flex; gap:12px; flex-wrap:wrap; margin:20px 0; border-bottom:1px solid #888; }
+.slcom-tabs a { padding:10px; color:inherit; }
+.slcom-tabs .active { font-weight:bold; border-bottom:3px solid #9662cb; }
+.slcom-panel { padding:20px; border:1px solid #888; margin-bottom:20px; overflow-x:auto; }
+.slcom-table { width:100%; border-collapse:collapse; }
+.slcom-table td,.slcom-table th { padding:10px; text-align:left; border-bottom:1px solid #888; vertical-align:top; }
+.slcom-error { border-left:4px solid #b22222; padding:12px; }
+.slcom-success { border-left:4px solid #355e3b; padding:12px; }
+</style>
+<h1>Second Life Communications</h1>
+<p>Sparkles Entertainment | SLCOM</p>
+<nav class="slcom-tabs" aria-label="SLCOM Administration">
+<?php foreach (['overview'=>'Overview','relays'=>'Relays (' . $relay_count . ')','database'=>'Database'] as $key=>$label): ?>
+    <a href="/admin/slcom?tab=<?= $escape($key) ?>" class="<?= $tab === $key ? 'active' : '' ?>"><?= $escape($label) ?></a>
+<?php endforeach; ?>
+</nav>
+<?php if ($error !== null): ?><p class="slcom-error" role="alert"><?= $escape($error) ?></p><?php endif; ?>
+<?php if ($success !== null): ?><p class="slcom-success" role="status"><?= $escape($success) ?></p><?php endif; ?>
+<?php if ($tab === 'overview'): ?>
+<div class="slcom-panel">
+<h2>Module Status</h2>
+<table class="slcom-table">
+<?php foreach ([
+    'Module'=>$module['name'],
+    'Version'=>$module['version'],
+    'Schema Version'=>$module['schema_version'],
+    'Database State'=>strtoupper($database_state),
+    'Transport'=>'HTTPS / JSON',
+    'Authentication'=>'Shared Secret',
+    'Communications Endpoint'=>'/slcom/api',
+    'Public Browser Access'=>'Denied by design'
+] as $label=>$value): ?>
+<tr><th><?= $escape($label) ?></th><td><?= $escape($value) ?></td></tr>
+<?php endforeach; ?>
+</table>
+</div>
+<div class="slcom-panel">
+<h2>Communications Relays</h2>
+<?php if ($database_state === 'current'): ?>
+<a href="/admin/slcom?tab=relays"><?= $escape($relay_count) ?> Registered Relays</a>
+<?php else: ?><a href="/admin/slcom?tab=database">Manage Database</a><?php endif; ?>
+</div>
+<?php elseif ($tab === 'relays'): ?>
+<div class="slcom-panel">
+<h2>Registered Communications Relays</h2>
+<p><a href="/admin/slcom?tab=relays">Refresh Relay Status</a></p>
+<?php if ($database_state !== 'current'): ?>
+<p>Database schema is not current.</p>
+<?php elseif (!$relays): ?><p>No communications relays registered.</p>
+<?php else: ?>
+<table class="slcom-table">
+<thead><tr><th>ID</th><th>Object</th><th>Region</th><th>Last Seen (UTC)</th><th>Heartbeats</th><th>Inbound Endpoint</th></tr></thead>
+<tbody>
+<?php foreach ($relays as $relay): ?>
+<tr>
+<td><?= $escape($relay['id']) ?></td>
+<td><strong><?= $escape($relay['object_name']) ?></strong><br>
+<small>Object: <?= $escape($relay['object_uuid']) ?><br>Owner: <?= $escape($relay['owner_uuid']) ?></small></td>
+<td><?= $escape($relay['region']) ?><br><?= $escape($relay['shard']) ?></td>
+<td><?= $escape($relay['last_seen']) ?></td>
+<td><?= $escape($relay['heartbeat_count']) ?></td>
+<td><?= empty($relay['endpoint']) ? 'Not registered' : 'Registered' ?></td>
+</tr>
+<?php endforeach; ?>
+</tbody></table>
+<?php endif; ?>
+</div>
+<?php else: ?>
+<div class="slcom-panel">
+<h2>Database Status</h2>
+<p>Required schema: <?= $escape($module['schema_version']) ?></p>
+<p>State: <?= $escape(strtoupper($database_state)) ?></p>
+<p><code>slcom_schema</code> and <code>slcom_relays</code></p>
+<h2>Schema Management</h2>
+<?php if (in_array($database_state, ['missing','update'], true)): ?>
+<form method="post" action="/admin/slcom?tab=database">
+<input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
+<input type="hidden" name="action" value="<?= $database_state === 'missing' ? 'install_sql' : 'update_sql' ?>">
+<button type="submit"><?= $database_state === 'missing' ? 'Install SQL' : 'Update SQL' ?></button>
+</form>
+<?php elseif ($database_state === 'current'): ?><p>Database schema is current.</p>
+<?php else: ?><p>Invalid schema state. Investigation required.</p><?php endif; ?>
+</div>
+<?php if ($database_state === 'current'): ?>
+<div class="slcom-panel">
+<h2>Data Management</h2>
+<p>Deleting module data permanently removes relay records but preserves the schema.</p>
+<form method="post" action="/admin/slcom?tab=database">
+<input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
+<input type="hidden" name="action" value="delete_data">
+<label for="slcom-confirm">Type DELETE to confirm:</label>
+<input id="slcom-confirm" name="confirm" required pattern="DELETE" autocomplete="off">
+<button type="submit">Delete Module Data</button>
+</form>
+</div>
+<?php endif; ?>
+<?php endif; ?>
+<?php /* [End AI:GPT-6.2] */ ?>

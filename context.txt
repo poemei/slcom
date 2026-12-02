@@ -1,0 +1,21 @@
+SLCOM — PROJECT CONTINUITY
+2026-12-02
+Framework: ChAoS MVC 1.2.2
+Module: 1.0.1
+Schema: 1.0.0
+Relay script: 1.0.0
+
+PURPOSE
+Group-independent event communications for Sparkles Entertainment in Second Life. HUD -> relay -> PHP -> relay -> HUD. PHP is authority for permissions.
+
+RULES
+One file at a time; no Core or .htaccess changes. Database-dependent modules MUST implement admin() and schema lifecycle. Lowercase PHP files/classes. AI annotations and human approval required. Never commit private credentials, endpoint URLs or confidential subscriber data. The private relay key must never be included in public HUDs.
+
+VERIFIED IN LIVE CONVERSATION (user-supplied logs)
+2026-12-02 21:46:28 UTC: authenticated heartbeat HTTP 200.
+2026-12-02 22:17:40 UTC: permanent in-world relay successful heartbeat with database persistence acknowledgement; secure inbound URL acquired; zero failures reported.
+Admin view and schema drafted; no separate admin lifecycle qualification evidence supplied.
+Committed baseline reconstructed from conversation; not a deployed-source export or independently tested.
+
+NEXT
+Register the secure inbound URL in existing slcom_relays.endpoint, validate destination before any outbound PHP request, then implement authenticated inbound request handling. Verify recovery and denial cases. Subscriber, Distributor and HUD scripts remain planned, not implemented.

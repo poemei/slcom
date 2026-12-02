@@ -1,0 +1,26 @@
+{
+    "name": "Second Life Communications",
+    "module": "slcom",
+    "version": "1.0.1",
+    "schema_version": "1.0.0",
+    "description": "Authenticated communications between Sparkles Entertainment and Second Life.",
+    "creator": "Sparkles Entertainment",
+    "domain": "sparklesent.org",
+    "certified": "No",
+    "files": [
+        "controllers/slcom.php",
+        "models/slcom_model.php",
+        "views/admin/index.php",
+        "sql/schema.sql",
+        "README.md"
+    ],
+    "routes": [
+        "index",
+        "api"
+    ],
+    "database_tables": [
+        "slcom_schema",
+        "slcom_relays"
+    ],
+    "migrations": {}
+}

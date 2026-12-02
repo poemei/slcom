@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Relay persistence and module-owned database lifecycle. */
 final class slcom_model extends model
 {
-    private const VERSION = '1.0.4';
+    private const VERSION = '1.0.5';
     private const SCHEMA_VERSION = '1.0.3';
     private const STATE_TABLE = 'slcom_schema';
     private const RELAY_TABLE = 'slcom_relays';

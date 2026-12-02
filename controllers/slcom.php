@@ -88,7 +88,7 @@ final class slcom extends controller
         $request = $this->read_request();
         switch ($request['action']) {
             case 'heartbeat':
-                $this->heartbeat();
+                $this->heartbeat($request);
             default:
                 $this->deny();
         }
@@ -165,10 +165,20 @@ final class slcom extends controller
     }
 
     /** Persist a heartbeat before acknowledging it. */
-    private function heartbeat(): never
+    private function heartbeat(array $request): never
     {
+        /* [AI:GPT-6.2 | 2026-12-02] */
+        $relay = $this->relay_metadata();
+        if (array_key_exists('endpoint', $request)) {
+            $endpoint = $request['endpoint'];
+            if ($endpoint !== null && !$this->valid_endpoint($endpoint)) {
+                $this->deny();
+            }
+            $relay['endpoint'] = $endpoint;
+        }
+        /* [End AI:GPT-6.2] */
         try {
-            $this->model('slcom_model')->heartbeat($this->relay_metadata());
+            $this->model('slcom_model')->heartbeat($relay);
         } catch (Throwable $exception) {
             error_log('[SLCOM] Heartbeat persistence failed: ' . get_class($exception));
             $this->respond(['status' => 'error', 'service' => 'SLCOM', 'action' => 'heartbeat'], 500);
@@ -179,9 +189,27 @@ final class slcom extends controller
             'version' => self::VERSION,
             'action' => 'heartbeat',
             'persisted' => true,
+            'endpoint_registered' => isset($relay['endpoint']),
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /**
+     * Validate the structure of a simulator-issued HTTPS capability URL.
+     * Registration only: outbound requests require additional destination checks.
+     */
+    private function valid_endpoint(mixed $endpoint): bool
+    {
+        return is_string($endpoint)
+            && strlen($endpoint) <= 512
+            && preg_match(
+                '~\Ahttps://(?:[a-z0-9-]+\.)+(?:lindenlab\.com|secondlife\.io):12043/cap/'
+                . '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?\z~i',
+                $endpoint
+            ) === 1;
+    }
+    /* [End AI:GPT-6.2] */
 
     /** Send JSON without caching. */
     private function respond(array $data, int $status = 200): never

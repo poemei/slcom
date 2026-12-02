@@ -63,7 +63,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <?php elseif (!$relays): ?><p>No communications relays registered.</p>
 <?php else: ?>
 <table class="slcom-table">
-<thead><tr><th>ID</th><th>Object</th><th>Region</th><th>Last Seen (UTC)</th><th>Heartbeats</th><th>Inbound Endpoint</th><th>Test</th></tr></thead>
+<thead><tr><th>ID</th><th>Object</th><th>Region</th><th>Last Seen (UTC)</th><th>Heartbeats</th><th>Transport</th><th>Test</th></tr></thead>
 <tbody>
 <?php foreach ($relays as $relay): ?>
 <tr>
@@ -73,10 +73,10 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <td><?= $escape($relay['region']) ?><br><?= $escape($relay['shard']) ?></td>
 <td><?= $escape($relay['last_seen']) ?></td>
 <td><?= $escape($relay['heartbeat_count']) ?></td>
-<td><?= empty($relay['endpoint']) ? 'Not registered' : 'Registered' ?></td>
+<td>HTTPS polling</td>
 <td>
 <?php /* [AI:GPT-6.2 | 2026-12-02] */ ?>
-<?php if (!empty($relay['endpoint'])): ?>
+<?php if (($relay['shard'] ?? '') === 'Production'): ?>
 <form method="post" action="/admin/slcom?tab=relays">
 <input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
 <input type="hidden" name="action" value="ping_relay">
@@ -91,12 +91,33 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 </tbody></table>
 <?php endif; ?>
 </div>
+<?php if ($database_state === 'current'): ?>
+<div class="slcom-panel">
+<h2>Command History</h2>
+<p>Refresh relay status to see acknowledged PONGs. A queued command is not a confirmed response.</p>
+<table class="slcom-table">
+<thead><tr><th>Command ID</th><th>Relay</th><th>Action</th><th>Queued (UTC)</th><th>Status</th><th>Acknowledged (UTC)</th></tr></thead>
+<tbody>
+<?php foreach (($commands ?? []) as $command): ?>
+<tr>
+<td><?= $escape($command['command_uuid']) ?></td>
+<td><?= $escape($command['object_name']) ?></td>
+<td><?= $escape(strtoupper($command['command'])) ?></td>
+<td><?= $escape($command['created_at']) ?></td>
+<td><?= empty($command['acknowledged_at']) ? 'QUEUED' : 'PONG VERIFIED' ?></td>
+<td><?= $escape($command['acknowledged_at'] ?? '—') ?></td>
+</tr>
+<?php endforeach; ?>
+</tbody>
+</table>
+</div>
+<?php endif; ?>
 <?php else: ?>
 <div class="slcom-panel">
 <h2>Database Status</h2>
 <p>Required schema: <?= $escape($module['schema_version']) ?></p>
 <p>State: <?= $escape(strtoupper($database_state)) ?></p>
-<p><code>slcom_schema</code> and <code>slcom_relays</code></p>
+<p><code>slcom_schema</code>, <code>slcom_relays</code> and <code>slcom_commands</code></p>
 <h2>Schema Management</h2>
 <?php if (in_array($database_state, ['missing','update'], true)): ?>
 <form method="post" action="/admin/slcom?tab=database">
@@ -110,7 +131,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <?php if ($database_state === 'current'): ?>
 <div class="slcom-panel">
 <h2>Data Management</h2>
-<p>Deleting module data permanently removes relay records but preserves the schema.</p>
+<p>Deleting module data permanently removes relay and command records but preserves the schema.</p>
 <form method="post" action="/admin/slcom?tab=database">
 <input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
 <input type="hidden" name="action" value="delete_data">

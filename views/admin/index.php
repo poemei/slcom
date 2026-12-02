@@ -7,7 +7,7 @@ if (!theme::render('head', get_defined_vars())) {
 
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $tab = $_GET['tab'] ?? 'overview';
-if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true)) {
+if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'database'], true)) {
     $tab = 'overview';
 }
 ?>
@@ -24,7 +24,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <h1>Second Life Communications</h1>
 <p>Sparkles Entertainment | SLCOM</p>
 <nav class="slcom-tabs" aria-label="SLCOM Administration">
-<?php foreach (['overview'=>'Overview','relays'=>'Relays (' . $relay_count . ')','database'=>'Database'] as $key=>$label): ?>
+<?php foreach (['overview'=>'Overview','relays'=>'Relays (' . $relay_count . ')','subscribers'=>'Subscribers (' . ($subscriber_count ?? 0) . ')','database'=>'Database'] as $key=>$label): ?>
     <a href="/admin/slcom?tab=<?= $escape($key) ?>" class="<?= $tab === $key ? 'active' : '' ?>"><?= $escape($label) ?></a>
 <?php endforeach; ?>
 </nav>
@@ -51,7 +51,8 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <div class="slcom-panel">
 <h2>Communications Relays</h2>
 <?php if ($database_state === 'current'): ?>
-<a href="/admin/slcom?tab=relays"><?= $escape($relay_count) ?> Registered Relays</a>
+<a href="/admin/slcom?tab=relays"><?= $escape($relay_count) ?> Registered Relays</a><br>
+<a href="/admin/slcom?tab=subscribers"><?= $escape($subscriber_count ?? 0) ?> Active Subscribers</a>
 <?php else: ?><a href="/admin/slcom?tab=database">Manage Database</a><?php endif; ?>
 </div>
 <?php elseif ($tab === 'relays'): ?>
@@ -112,12 +113,32 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 </table>
 </div>
 <?php endif; ?>
+<?php elseif ($tab === 'subscribers'): ?>
+<div class="slcom-panel">
+<h2>Subscribers</h2>
+<?php if ($database_state !== 'current'): ?>
+<p>Database schema is not current.</p>
+<?php else: ?>
+<p><?= $escape($subscriber_count ?? 0) ?> active subscribers. <a href="/admin/slcom?tab=subscribers">Refresh</a></p>
+<table class="slcom-table">
+<thead><tr><th>Avatar UUID</th><th>Status</th><th>Updated (UTC)</th></tr></thead>
+<tbody>
+<?php foreach (($subscribers ?? []) as $subscriber): ?>
+<tr>
+<td><?= $escape($subscriber['avatar_uuid']) ?></td>
+<td><?= (int) $subscriber['subscribed'] === 1 ? 'Subscribed' : 'Unsubscribed' ?></td>
+<td><?= $escape($subscriber['updated_at']) ?></td>
+</tr>
+<?php endforeach; ?>
+</tbody></table>
+<?php endif; ?>
+</div>
 <?php else: ?>
 <div class="slcom-panel">
 <h2>Database Status</h2>
 <p>Required schema: <?= $escape($module['schema_version']) ?></p>
 <p>State: <?= $escape(strtoupper($database_state)) ?></p>
-<p><code>slcom_schema</code>, <code>slcom_relays</code> and <code>slcom_commands</code></p>
+<p><code>slcom_schema</code>, <code>slcom_relays</code> and <code>slcom_commands</code>, <code>slcom_subscribers</code></p>
 <h2>Schema Management</h2>
 <?php if (in_array($database_state, ['missing','update'], true)): ?>
 <form method="post" action="/admin/slcom?tab=database">
@@ -131,7 +152,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'database'], true
 <?php if ($database_state === 'current'): ?>
 <div class="slcom-panel">
 <h2>Data Management</h2>
-<p>Deleting module data permanently removes relay and command records but preserves the schema.</p>
+<p>Deleting module data permanently removes relay, command and subscriber records but preserves the schema.</p>
 <form method="post" action="/admin/slcom?tab=database">
 <input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
 <input type="hidden" name="action" value="delete_data">

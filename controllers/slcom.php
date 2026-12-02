@@ -5,9 +5,9 @@ declare(strict_types=1);
 /** Authenticated Second Life communications and module administration. */
 final class slcom extends controller
 {
-    private const VERSION = '1.0.3';
+    private const VERSION = '1.0.4';
     private const MAX_BODY_SIZE = 8192;
-    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay'];
+    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay', 'distribute'];
 
     /** Deny public module navigation. */
     public function index(array $params = []): never
@@ -33,6 +33,21 @@ final class slcom extends controller
                     throw new InvalidArgumentException('Invalid administrative action.');
                 }
                 switch ($action) {
+                    case 'distribute':
+                        if ($state !== 'current') {
+                            throw new RuntimeException('Current schema required.');
+                        }
+                        $id = filter_var($_POST['relay_id'] ?? null, FILTER_VALIDATE_INT,
+                            ['options' => ['min_range' => 1]]);
+                        $message = $_POST['message'] ?? '';
+                        if ($id === false || $id === null || !is_string($message)
+                            || trim($message) === '' || strlen($message) > 600
+                            || !preg_match('//u', $message)) {
+                            throw new RuntimeException('Invalid announcement.');
+                        }
+                        $count = $model->queue_distribution($id, trim($message));
+                        $success = $count . ' announcement deliveries queued.';
+                        break;
                     case 'ping_relay':
                         if ($state !== 'current') {
                             throw new RuntimeException('Current schema required.');
@@ -86,7 +101,7 @@ final class slcom extends controller
                 'name' => 'Second Life Communications',
                 'slug' => 'slcom',
                 'version' => self::VERSION,
-                'schema_version' => '1.0.2',
+                'schema_version' => '1.0.3',
             ],
             'database_state' => $state,
             'relay_count' => $state === 'current' ? $model->relay_count() : 0,
@@ -215,6 +230,7 @@ final class slcom extends controller
             $command = null;
             $acknowledged = null;
             $subscriber_ack = null;
+            $distribution_ack = null;
             // Legacy scripts still receive an ordinary heartbeat response.
             if (($request['queue_protocol'] ?? null) === '1') {
                 if ($model->databaseState() === 'current') {
@@ -243,7 +259,17 @@ final class slcom extends controller
                         $subscriber_ack = $subscription['id'];
                     }
                     /* [End AI:GPT-6.2] */
-                    $command = $model->pending_command($relay);
+                    $distribution = ($request['distribution_protocol'] ?? null) === '1';
+                    if ($distribution && array_key_exists('distribution_ack', $request)) {
+                        $attempt = $request['distribution_ack'];
+                        if (!is_string($attempt) || !$this->valid_uuid($attempt)) {
+                            $this->deny();
+                        }
+                        if ($model->acknowledge_distribution($relay, $attempt)) {
+                            $distribution_ack = $attempt;
+                        }
+                    }
+                    $command = $model->pending_command($relay, $distribution);
                 }
             }
         } catch (Throwable $exception) {
@@ -261,6 +287,7 @@ final class slcom extends controller
             'command' => $command,
             'acknowledged' => $acknowledged,
             'subscriber_ack' => $subscriber_ack,
+            'distribution_ack' => $distribution_ack,
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }

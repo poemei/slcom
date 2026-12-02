@@ -7,7 +7,7 @@ if (!theme::render('head', get_defined_vars())) {
 
 $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $tab = $_GET['tab'] ?? 'overview';
-if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'database'], true)) {
+if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'distribution', 'database'], true)) {
     $tab = 'overview';
 }
 ?>
@@ -24,7 +24,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'd
 <h1>Second Life Communications</h1>
 <p>Sparkles Entertainment | SLCOM</p>
 <nav class="slcom-tabs" aria-label="SLCOM Administration">
-<?php foreach (['overview'=>'Overview','relays'=>'Relays (' . $relay_count . ')','subscribers'=>'Subscribers (' . ($subscriber_count ?? 0) . ')','database'=>'Database'] as $key=>$label): ?>
+<?php foreach (['overview'=>'Overview','relays'=>'Relays (' . $relay_count . ')','subscribers'=>'Subscribers (' . ($subscriber_count ?? 0) . ')','distribution'=>'Distribution','database'=>'Database'] as $key=>$label): ?>
     <a href="/admin/slcom?tab=<?= $escape($key) ?>" class="<?= $tab === $key ? 'active' : '' ?>"><?= $escape($label) ?></a>
 <?php endforeach; ?>
 </nav>
@@ -105,7 +105,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'd
 <td><?= $escape($command['object_name']) ?></td>
 <td><?= $escape(strtoupper($command['command'])) ?></td>
 <td><?= $escape($command['created_at']) ?></td>
-<td><?= empty($command['acknowledged_at']) ? 'QUEUED' : 'PONG VERIFIED' ?></td>
+<td><?= empty($command['acknowledged_at']) ? 'QUEUED' : ($command['command'] === 'ping' ? 'PONG VERIFIED' : 'IM ATTEMPTED') ?></td>
 <td><?= $escape($command['acknowledged_at'] ?? '—') ?></td>
 </tr>
 <?php endforeach; ?>
@@ -113,6 +113,33 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'd
 </table>
 </div>
 <?php endif; ?>
+<?php elseif ($tab === 'distribution'): ?>
+<div class="slcom-panel">
+<h2>Distribute Announcement</h2>
+<?php if ($database_state !== 'current'): ?>
+<p>Database schema is not current.</p>
+<?php elseif (!$relays || ($subscriber_count ?? 0) === 0): ?>
+<p>A registered relay and active subscribers are required.</p>
+<?php else: ?>
+<p><?= $escape($subscriber_count) ?> active subscribers. Only opted-in avatars are eligible.</p>
+<form method="post" action="/admin/slcom?tab=distribution">
+<input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
+<input type="hidden" name="action" value="distribute">
+<label for="distribution-relay">Relay</label>
+<select id="distribution-relay" name="relay_id" required>
+<?php foreach ($relays as $relay): ?>
+<?php if (($relay['shard'] ?? '') === 'Production'): ?>
+<option value="<?= $escape($relay['id']) ?>"><?= $escape($relay['object_name']) ?></option>
+<?php endif; ?>
+<?php endforeach; ?>
+</select>
+<p><label for="distribution-message">Announcement (600 UTF-8 bytes maximum)</label></p>
+<textarea id="distribution-message" name="message" maxlength="600" rows="5" required></textarea>
+<p><button type="submit">Queue Announcement</button></p>
+</form>
+<p>See <a href="/admin/slcom?tab=relays">Command History</a> for IM attempts. An attempt does not confirm receipt.</p>
+<?php endif; ?>
+</div>
 <?php elseif ($tab === 'subscribers'): ?>
 <div class="slcom-panel">
 <h2>Subscribers</h2>
@@ -138,7 +165,7 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'd
 <h2>Database Status</h2>
 <p>Required schema: <?= $escape($module['schema_version']) ?></p>
 <p>State: <?= $escape(strtoupper($database_state)) ?></p>
-<p><code>slcom_schema</code>, <code>slcom_relays</code> and <code>slcom_commands</code>, <code>slcom_subscribers</code></p>
+<p><code>slcom_schema</code>, <code>slcom_relays</code> and <code>slcom_commands</code>, <code>slcom_subscribers</code>, <code>slcom_distribution</code></p>
 <h2>Schema Management</h2>
 <?php if (in_array($database_state, ['missing','update'], true)): ?>
 <form method="post" action="/admin/slcom?tab=database">

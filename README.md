@@ -1,13 +1,14 @@
 # slcom
 Second Life Communications for Sparkles Entertainment
 
-ChAoS MVC 1.2.2 user module, version 1.0.1; schema 1.0.0.
-Install PHP module files under /user/modules/slcom/ and configure a private shared credential in the controller and private relay script. Public source deliberately refuses authentication until configured. Never commit credentials or distribute the relay key in public HUDs.
+ChAoS MVC 1.2.2 user module, version 1.0.2; schema 1.0.1; relay script 1.0.3.
 
-Use /admin/slcom (Level 7 with module access) to install SQL and inspect relay records. Existing relay rows are preserved by initial schema installation. No Core or .htaccess modifications are required.
+Install PHP module files under /user/modules/slcom/ including sql/patches. Configure the same private shared credential in the controller relay_secret() and private relay script SECRET. Public source deliberately refuses authentication until configured. Never commit credentials or distribute the relay key in public HUDs.
 
-POST /slcom/api supports heartbeat only. Ordinary browser access is denied. Simulator headers are preliminary checks, not cryptographic proof of origin.
+Use /admin/slcom (Level 7 with module access) to install or update SQL and inspect relay records. The 1.0.0-to-1.0.1 migration adds a persistent command queue without deleting relay records. No Core or .htaccess modifications are required.
 
-The LSL relay acquires a secure inbound URL but does not register it yet. Inbound requests are refused. See context.txt for qualification status.
+POST /slcom/api uses HTTPS on port 443. Relay-initiated heartbeat requests carry acknowledgements and retrieve queued commands. Ordinary browser access is denied. Simulator headers are preliminary checks, not cryptographic proof of origin.
 
-This repository is a reconstructed, credential-free baseline from the development conversation, not a byte-for-byte export of production files. Runtime qualification and human approval of this baseline remain pending.
+The Ping Relay admin button queues a command. PONG VERIFIED appears only after a matching relay acknowledgement. Refresh the relay tab to see status. Direct simulator callbacks are retired.
+
+See context.txt for qualification status. This baseline was reconstructed from the development conversation; live deployment and runtime qualification remain pending for the queue.

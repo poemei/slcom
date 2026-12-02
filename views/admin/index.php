@@ -146,6 +146,18 @@ if (!is_string($tab) || !in_array($tab, ['overview', 'relays', 'subscribers', 'd
 <?php if ($database_state !== 'current'): ?>
 <p>Database schema is not current.</p>
 <?php else: ?>
+<h3>Pair HUD</h3>
+<form method="post" action="/admin/slcom?tab=subscribers">
+<input type="hidden" name="csrf_token" value="<?= $escape($csrf_token) ?>">
+<input type="hidden" name="action" value="hud_pair">
+<label for="hud-avatar">Verified avatar UUID</label>
+<input id="hud-avatar" name="avatar_uuid" required maxlength="36">
+<button type="submit">Generate Pairing Code</button>
+</form>
+<?php if (!empty($hud_token)): ?>
+<p>Send this code privately to the verified avatar only:</p>
+<input type="text" readonly value="<?= $escape($hud_token) ?>" size="64" autocomplete="off">
+<?php endif; ?>
 <p><?= $escape($subscriber_count ?? 0) ?> active subscribers. <a href="/admin/slcom?tab=subscribers">Refresh</a></p>
 <table class="slcom-table">
 <thead><tr><th>Avatar UUID</th><th>Status</th><th>Updated (UTC)</th></tr></thead>

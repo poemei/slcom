@@ -1,10 +1,10 @@
 /*
  * Sparkles Entertainment
- * Communications.lsl v1.0.0
+ * Communications.lsl v1.0.1
  * HTTPS / JSON relay
  */
 // [AI:GPT-6.2 | 2026-12-02]
-string VERSION = "1.0.0";
+string VERSION = "1.0.1";
 string ENDPOINT = "https://sparklesent.org/slcom/api";
 string SECRET = "YOUR_PRIVATE_API_KEY";
 integer HEARTBEAT_INTERVAL = 60;
@@ -19,6 +19,8 @@ integer nextURLRequest = 0;
 key requestID = NULL_KEY;
 key urlRequestID = NULL_KEY;
 string secureURL = "";
+string sentEndpoint = "";
+string registeredEndpoint = "";
 vector ONLINE_COLOR = <0.20, 0.85, 0.35>;
 vector OFFLINE_COLOR = <0.85, 0.20, 0.20>;
 vector WAITING_COLOR = <1.00, 0.75, 0.00>;
@@ -40,7 +42,11 @@ updateHoverText()
     string inbound = "PENDING";
     if (secureURL != "")
     {
-        inbound = "AVAILABLE";
+        inbound = "AVAILABLE (NOT REGISTERED)";
+        if (registeredEndpoint == secureURL)
+        {
+            inbound = "REGISTERED";
+        }
     }
     llSetText(
         "✦ SPARKLES ENTERTAINMENT ✦\n"
@@ -81,6 +87,7 @@ requestSecureEndpoint()
     {
         llReleaseURL(secureURL);
         secureURL = "";
+        registeredEndpoint = "";
     }
     urlRequestID = llRequestSecureURL();
     nextURLRequest = llGetUnixTime() + RETRY_INTERVAL;
@@ -110,7 +117,18 @@ sendHeartbeat()
         communicationFailure("Private key not configured.");
         return;
     }
+    // [AI:GPT-6.2 | 2026-12-02]
+    sentEndpoint = secureURL;
     string payload = llList2Json(JSON_OBJECT, ["action", "heartbeat"]);
+    if (sentEndpoint == "")
+    {
+        payload = llJsonSetValue(payload, ["endpoint"], JSON_NULL);
+    }
+    else
+    {
+        payload = llJsonSetValue(payload, ["endpoint"], sentEndpoint);
+    }
+    // [End AI:GPT-6.2]
     requestID = llHTTPRequest(ENDPOINT,
         [HTTP_METHOD, "POST", HTTP_MIMETYPE, "application/json",
          HTTP_CUSTOM_HEADER, "X-SLCOM-Key", SECRET, HTTP_VERIFY_CERT, TRUE],
@@ -208,6 +226,28 @@ default
         failures = 0;
         lastContact = llGetUnixTime();
         nextHeartbeat = lastContact + HEARTBEAT_INTERVAL;
+
+        // [AI:GPT-6.2 | 2026-12-02]
+        if (sentEndpoint != ""
+            && sentEndpoint == secureURL
+            && llJsonGetValue(body, ["endpoint_registered"]) == JSON_TRUE)
+        {
+            if (registeredEndpoint != secureURL)
+            {
+                llOwnerSay("SLCOM: Inbound endpoint registration acknowledged.");
+            }
+            registeredEndpoint = secureURL;
+        }
+        else
+        {
+            registeredEndpoint = "";
+        }
+
+        if (sentEndpoint != secureURL)
+        {
+            nextHeartbeat = lastContact;
+        }
+        // [End AI:GPT-6.2]
         updateHoverText();
     }
     http_request(key id, string method, string body)
@@ -221,6 +261,8 @@ default
             }
             urlRequestID = NULL_KEY;
             secureURL = body;
+            registeredEndpoint = "";
+            nextHeartbeat = llGetUnixTime();
             llOwnerSay("SLCOM: Secure inbound endpoint acquired.");
             updateHoverText();
             return;
@@ -233,6 +275,8 @@ default
             }
             urlRequestID = NULL_KEY;
             secureURL = "";
+            registeredEndpoint = "";
+            nextHeartbeat = llGetUnixTime();
             nextURLRequest = llGetUnixTime() + RETRY_INTERVAL;
             llOwnerSay("SLCOM: Secure URL request denied.");
             updateHoverText();

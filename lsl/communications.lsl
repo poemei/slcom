@@ -1,10 +1,10 @@
 /*
  * Sparkles Entertainment
- * communications.lsl v1.0.3
+ * communications.lsl v1.0.4
  * HTTPS / JSON command polling
  */
 // [AI:GPT-6.2 | 2026-12-02]
-string VERSION = "1.0.3";
+string VERSION = "1.0.4";
 string ENDPOINT = "https://sparklesent.org/slcom/api";
 string SECRET = "YOUR_PRIVATE_API_KEY";
 integer HEARTBEAT_INTERVAL = 60;
@@ -19,6 +19,8 @@ integer requestStarted = 0;
 key requestID = NULL_KEY;
 string pendingPong = "";
 string sentPong = "";
+string sentSubscriberKey = "";
+string sentSubscriber = "";
 
 updateHoverText()
 {
@@ -63,6 +65,18 @@ sendHeartbeat()
     string payload = llList2Json(JSON_OBJECT, ["action", "heartbeat", "queue_protocol", "1"]);
     payload = llJsonSetValue(payload, ["endpoint"], JSON_NULL);
     if (sentPong != "") payload = llJsonSetValue(payload, ["pong"], sentPong);
+    // [AI:GPT-6.2 | 2026-12-02]
+    sentSubscriberKey = "";
+    sentSubscriber = "";
+    list records = llLinksetDataFindKeys("^slcom:subscriber:", 0, 1);
+    if (llGetListLength(records) > 0)
+    {
+        sentSubscriberKey = llList2String(records, 0);
+        sentSubscriber = llLinksetDataRead(sentSubscriberKey);
+        if (sentSubscriber != "")
+            payload = llJsonSetValue(payload, ["subscriber"], sentSubscriber);
+    }
+    // [End AI:GPT-6.2]
     requestID = llHTTPRequest(ENDPOINT,
         [HTTP_METHOD, "POST", HTTP_MIMETYPE, "application/json",
          HTTP_CUSTOM_HEADER, "X-SLCOM-Key", SECRET, HTTP_VERIFY_CERT, TRUE], payload);
@@ -94,6 +108,11 @@ default
             llResetScript();
         }
         else if (change & (CHANGED_REGION | CHANGED_REGION_START))
+            nextHeartbeat = llGetUnixTime();
+    }
+    linkset_data(integer action, string name, string value)
+    {
+        if (action == LINKSETDATA_UPDATE && llSubStringIndex(name, "slcom:subscriber:") == 0)
             nextHeartbeat = llGetUnixTime();
     }
     touch_start(integer total_number)
@@ -148,6 +167,19 @@ default
                 pendingPong = "";
                 llLinksetDataDelete("slcom:queue:pong");
             }
+            // [AI:GPT-6.2 | 2026-12-02]
+            if (sentSubscriber != "" && sentSubscriberKey != ""
+                && llJsonGetValue(body, ["subscriber_ack"]) == llJsonGetValue(sentSubscriber, ["id"])
+                && llLinksetDataRead(sentSubscriberKey) == sentSubscriber)
+            {
+                if (llLinksetDataDelete(sentSubscriberKey) == LINKSETDATA_OK)
+                {
+                    llMessageLinked(LINK_SET, 742101, llJsonGetValue(sentSubscriber, ["action"]),
+                        (key)llJsonGetValue(sentSubscriber, ["avatar"]));
+                    nextHeartbeat = lastContact;
+                }
+            }
+            // [End AI:GPT-6.2]
             string commandID = llJsonGetValue(body, ["command", "id"]);
             string command = llJsonGetValue(body, ["command", "action"]);
             if (command == "ping" && (key)commandID != NULL_KEY && llStringLength(commandID) == 36)

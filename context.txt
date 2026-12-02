@@ -1,9 +1,9 @@
 SLCOM — PROJECT CONTINUITY
 2026-12-02
 Framework: ChAoS MVC 1.2.2
-Module: 1.0.1
-Schema: 1.0.0
-Relay script: 1.0.0
+Module: 1.0.2
+Schema: 1.0.1
+Relay script: 1.0.3
 
 PURPOSE
 Group-independent event communications for Sparkles Entertainment in Second Life. HUD -> relay -> PHP -> relay -> HUD. PHP is authority for permissions.
@@ -25,3 +25,6 @@ Model, controller and Communications.lsl updates committed and retrieved for ver
 
 2026-12-02 — ENDPOINT REGISTRATION VERIFIED / OUTBOUND PING IMPLEMENTED
 User supplied admin relay listing at 22:50:42 UTC: one relay, 28 heartbeats, Production, Dongjak, inbound endpoint Registered. Outbound ping code committed: lsl/communications.lsl v1.0.2, controller and existing themed admin view. Admin-only CSRF-protected ping uses timestamp, random nonce, relay UUID and HMAC-SHA256 (base64); reply must authenticate same nonce and target. Destination format, recent heartbeat, globally routable IPv4 DNS result, address pinning, TLS, no redirects/proxy and bounded response are enforced. PHP requires cURL and supported options; hosting egress on TCP 12043 and LSL/PHP HMAC interoperability remain unverified. No credentials committed. Restore the private shared secret in relay_secret() and LSL SECRET locally. No schema or Core change. Deployment, lint, LSL compilation, and live outbound qualification pending.
+
+2026-12-02 — HTTPS ONLY / COMMAND QUEUE
+User verified relay v1.0.2 startup and registration. Direct PHP-to-simulator HTTPS attempt failed at TCP connection (cURL error 7); cause not independently established. User directed HTTPS-only operation on the working port 443 channel, without external support requests. Direct callbacks retired. Persistent slcom_commands queue added using non-destructive schema 1.0.0-to-1.0.1 migration through admin. Module 1.0.2, relay 1.0.3. Heartbeats retrieve one pending command; PONG is sent in a subsequent authenticated heartbeat and retained locally until acknowledged. Admin distinguishes QUEUED from PONG VERIFIED. Delivery at least once; only ping implemented. Source changes committed and read-back verified; deployment, SQL execution, PHP lint and LSL compilation/runtime still pending. Next: deploy website files, update SQL through admin, deploy relay, verify command UUID and PONG in admin and SL. No Core, hosting or secret changes.

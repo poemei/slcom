@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Authenticated Second Life communications and module administration. */
 final class slcom extends controller
 {
-    private const VERSION = '1.0.2';
+    private const VERSION = '1.0.3';
     private const MAX_BODY_SIZE = 8192;
     private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay'];
 
@@ -86,12 +86,14 @@ final class slcom extends controller
                 'name' => 'Second Life Communications',
                 'slug' => 'slcom',
                 'version' => self::VERSION,
-                'schema_version' => '1.0.1',
+                'schema_version' => '1.0.2',
             ],
             'database_state' => $state,
             'relay_count' => $state === 'current' ? $model->relay_count() : 0,
             'relays' => $state === 'current' ? $model->get_relays() : [],
             'commands' => $state === 'current' ? $model->get_commands() : [],
+            'subscribers' => $state === 'current' ? $model->get_subscribers() : [],
+            'subscriber_count' => $state === 'current' ? $model->subscriber_count() : 0,
             'csrf_token' => $this->csrf_token(),
             'error' => $error,
             'success' => $success,
@@ -212,6 +214,7 @@ final class slcom extends controller
             $model->heartbeat($relay);
             $command = null;
             $acknowledged = null;
+            $subscriber_ack = null;
             // Legacy scripts still receive an ordinary heartbeat response.
             if (($request['queue_protocol'] ?? null) === '1') {
                 if ($model->databaseState() === 'current') {
@@ -224,6 +227,22 @@ final class slcom extends controller
                             $acknowledged = $pong;
                         }
                     }
+                    /* [AI:GPT-6.2 | 2026-12-02] */
+                    if (array_key_exists('subscriber', $request)) {
+                        $subscription = $request['subscriber'];
+                        if (!is_array($subscription)
+                            || !is_string($subscription['id'] ?? null)
+                            || !is_string($subscription['avatar'] ?? null)
+                            || !$this->valid_uuid($subscription['id'])
+                            || !$this->valid_uuid($subscription['avatar'])
+                            || !in_array($subscription['action'] ?? null, ['subscribe', 'unsubscribe'], true)) {
+                            $this->deny();
+                        }
+                        $model->set_subscription(strtolower($subscription['avatar']),
+                            strtolower($subscription['id']), $subscription['action'] === 'subscribe');
+                        $subscriber_ack = $subscription['id'];
+                    }
+                    /* [End AI:GPT-6.2] */
                     $command = $model->pending_command($relay);
                 }
             }
@@ -241,6 +260,7 @@ final class slcom extends controller
             'queue_ready' => ($request['queue_protocol'] ?? null) === '1' && $model->databaseState() === 'current',
             'command' => $command,
             'acknowledged' => $acknowledged,
+            'subscriber_ack' => $subscriber_ack,
             'timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }

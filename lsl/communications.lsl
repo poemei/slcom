@@ -1,10 +1,10 @@
 /*
  * Sparkles Entertainment
- * communications.lsl v1.0.4
+ * communications.lsl v1.0.5
  * HTTPS / JSON command polling
  */
 // [AI:GPT-6.2 | 2026-12-02]
-string VERSION = "1.0.4";
+string VERSION = "1.0.5";
 string ENDPOINT = "https://sparklesent.org/slcom/api";
 string SECRET = "YOUR_PRIVATE_API_KEY";
 integer HEARTBEAT_INTERVAL = 60;
@@ -21,6 +21,8 @@ string pendingPong = "";
 string sentPong = "";
 string sentSubscriberKey = "";
 string sentSubscriber = "";
+string sentDistribution = "";
+string activeDistribution = "";
 
 updateHoverText()
 {
@@ -62,9 +64,11 @@ sendHeartbeat()
         return;
     }
     sentPong = pendingPong;
-    string payload = llList2Json(JSON_OBJECT, ["action", "heartbeat", "queue_protocol", "1"]);
+    sentDistribution = llLinksetDataRead("slcom:distribution:attempt");
+    string payload = llList2Json(JSON_OBJECT, ["action", "heartbeat", "queue_protocol", "1", "distribution_protocol", "1"]);
     payload = llJsonSetValue(payload, ["endpoint"], JSON_NULL);
     if (sentPong != "") payload = llJsonSetValue(payload, ["pong"], sentPong);
+    if (sentDistribution != "") payload = llJsonSetValue(payload, ["distribution_ack"], sentDistribution);
     // [AI:GPT-6.2 | 2026-12-02]
     sentSubscriberKey = "";
     sentSubscriber = "";
@@ -79,7 +83,7 @@ sendHeartbeat()
     // [End AI:GPT-6.2]
     requestID = llHTTPRequest(ENDPOINT,
         [HTTP_METHOD, "POST", HTTP_MIMETYPE, "application/json",
-         HTTP_CUSTOM_HEADER, "X-SLCOM-Key", SECRET, HTTP_VERIFY_CERT, TRUE], payload);
+         HTTP_CUSTOM_HEADER, "X-SLCOM-Key", SECRET, HTTP_VERIFY_CERT, TRUE, HTTP_BODY_MAXLENGTH, 8192], payload);
     if (requestID == NULL_KEY)
     {
         communicationFailure("Request could not be queued.");
@@ -105,6 +109,7 @@ default
         if (change & CHANGED_OWNER)
         {
             llLinksetDataDelete("slcom:queue:pong");
+            llLinksetDataDelete("slcom:distribution:attempt");
             llResetScript();
         }
         else if (change & (CHANGED_REGION | CHANGED_REGION_START))
@@ -114,6 +119,15 @@ default
     {
         if (action == LINKSETDATA_UPDATE && llSubStringIndex(name, "slcom:subscriber:") == 0)
             nextHeartbeat = llGetUnixTime();
+    }
+    link_message(integer sender, integer number, string message, key command)
+    {
+        if (number == 742103 && message == "attempted"
+            && llLinksetDataRead("slcom:distribution:attempt") == (string)command)
+        {
+            activeDistribution = "";
+            nextHeartbeat = llGetUnixTime() + 3;
+        }
     }
     touch_start(integer total_number)
     {
@@ -180,8 +194,25 @@ default
                 }
             }
             // [End AI:GPT-6.2]
+            // [AI:GPT-6.2 | 2026-12-02]
+            if (sentDistribution != ""
+                && llJsonGetValue(body, ["distribution_ack"]) == sentDistribution
+                && llLinksetDataRead("slcom:distribution:attempt") == sentDistribution)
+            {
+                llLinksetDataDelete("slcom:distribution:attempt");
+                llOwnerSay("SLCOM: Announcement attempt acknowledged: " + sentDistribution);
+            }
             string commandID = llJsonGetValue(body, ["command", "id"]);
             string command = llJsonGetValue(body, ["command", "action"]);
+            if (command == "distribute" && (key)commandID != NULL_KEY
+                && llStringLength(commandID) == 36
+                && llLinksetDataRead("slcom:distribution:attempt") == "")
+            {
+                // A lost link message may be retried on the next heartbeat.
+                activeDistribution = commandID;
+                llMessageLinked(LINK_SET, 742102, llJsonGetValue(body, ["command"]), (key)commandID);
+            }
+            // [End AI:GPT-6.2]
             if (command == "ping" && (key)commandID != NULL_KEY && llStringLength(commandID) == 36)
             {
                 if (pendingPong == "" || pendingPong == commandID)

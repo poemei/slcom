@@ -5,11 +5,11 @@ declare(strict_types=1);
 /** Relay persistence and module-owned database lifecycle. */
 final class slcom_model extends model
 {
-    private const VERSION = '1.0.1';
-    private const SCHEMA_VERSION = '1.0.0';
+    private const VERSION = '1.0.2';
+    private const SCHEMA_VERSION = '1.0.1';
     private const STATE_TABLE = 'slcom_schema';
     private const RELAY_TABLE = 'slcom_relays';
-    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE];
+    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE, 'slcom_commands'];
 
     /** Return module information. */
     public function getModuleInformation(): array
@@ -26,7 +26,7 @@ final class slcom_model extends model
     /** Determine schema state. */
     public function databaseState(): string
     {
-        foreach (self::TABLES as $table) {
+        foreach ([self::STATE_TABLE, self::RELAY_TABLE] as $table) {
             if (!$this->tableExists($table)) {
                 return 'missing';
             }
@@ -36,7 +36,7 @@ final class slcom_model extends model
             return 'invalid';
         }
         if ($current === self::SCHEMA_VERSION) {
-            return 'current';
+            return $this->tableExists('slcom_commands') ? 'current' : 'invalid';
         }
         return $this->patchFile($current, self::SCHEMA_VERSION) !== null ? 'update' : 'invalid';
     }
@@ -110,6 +110,72 @@ final class slcom_model extends model
             ]
         );
     }
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /** Enqueue a ping for a specific existing relay and its current owner. */
+    public function queue_ping(int $id): string
+    {
+        $relay = $this->fetch('SELECT id, owner_uuid FROM slcom_relays WHERE id = :id AND shard = :shard',
+            ['id' => $id, 'shard' => 'Production']);
+        if (!$relay) {
+            throw new RuntimeException('Relay not found.');
+        }
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 15) | 64);
+        $bytes[8] = chr((ord($bytes[8]) & 63) | 128);
+        $uuid = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+        $this->query(
+            "INSERT INTO slcom_commands (command_uuid, relay_id, relay_owner_uuid, command, created_at)
+             VALUES (:uuid, :id, :owner, 'ping', UTC_TIMESTAMP())",
+            ['uuid' => $uuid, 'id' => $id, 'owner' => $relay['owner_uuid']]
+        );
+        return $uuid;
+    }
+
+    /** Return one pending command; delivery is retried until acknowledged. */
+    public function pending_command(array $relay): ?array
+    {
+        $row = $this->fetch(
+            "SELECT c.command_uuid AS id, c.command AS action
+             FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             WHERE r.object_uuid = :object AND r.owner_uuid = :owner
+               AND c.relay_owner_uuid = r.owner_uuid AND c.acknowledged_at IS NULL
+             ORDER BY c.created_at, c.command_uuid LIMIT 1",
+            ['object' => $relay['object_uuid'], 'owner' => $relay['owner_uuid']]
+        );
+        return $row ?: null;
+    }
+
+    /** Record a PONG idempotently, scoped to authenticated relay identity. */
+    public function acknowledge_ping(array $relay, string $uuid): bool
+    {
+        $params = ['uuid' => $uuid, 'object' => $relay['object_uuid'], 'owner' => $relay['owner_uuid']];
+        $this->query(
+            "UPDATE slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             SET c.acknowledged_at = COALESCE(c.acknowledged_at, UTC_TIMESTAMP())
+             WHERE c.command_uuid = :uuid AND r.object_uuid = :object
+               AND r.owner_uuid = :owner AND c.relay_owner_uuid = r.owner_uuid AND c.command = 'ping'",
+            $params
+        );
+        return (bool) $this->fetch(
+            "SELECT c.command_uuid FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             WHERE c.command_uuid = :uuid AND r.object_uuid = :object
+               AND r.owner_uuid = :owner AND c.relay_owner_uuid = r.owner_uuid
+               AND c.command = 'ping' AND c.acknowledged_at IS NOT NULL",
+            $params
+        );
+    }
+
+    /** Recent command history for the protected administration view. */
+    public function get_commands(): array
+    {
+        return $this->fetchAll(
+            'SELECT c.command_uuid, c.command, c.created_at, c.acknowledged_at, r.object_name
+             FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
+             ORDER BY c.created_at DESC, c.command_uuid DESC LIMIT 50'
+        ) ?: [];
+    }
+    /* [End AI:GPT-6.2] */
 
     /** List known relays. */
     public function get_relays(): array

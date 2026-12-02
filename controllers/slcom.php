@@ -5,9 +5,9 @@ declare(strict_types=1);
 /** Authenticated Second Life communications and module administration. */
 final class slcom extends controller
 {
-    private const VERSION = '1.0.4';
+    private const VERSION = '1.0.5';
     private const MAX_BODY_SIZE = 8192;
-    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay', 'distribute'];
+    private const LIFECYCLE_ACTIONS = ['install_sql', 'update_sql', 'delete_data', 'ping_relay', 'distribute', 'hud_pair'];
 
     /** Deny public module navigation. */
     public function index(array $params = []): never
@@ -23,6 +23,7 @@ final class slcom extends controller
         $state = $model->databaseState();
         $error = null;
         $success = null;
+        $hud_token = null;
         $ping_stage = 'administrative validation';
 
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -33,6 +34,14 @@ final class slcom extends controller
                     throw new InvalidArgumentException('Invalid administrative action.');
                 }
                 switch ($action) {
+                    case 'hud_pair':
+                        $avatar = $_POST['avatar_uuid'] ?? '';
+                        if (!is_string($avatar) || !$this->valid_uuid($avatar)) {
+                            throw new RuntimeException('Invalid avatar UUID.');
+                        }
+                        $hud_token = $this->hud_token(strtolower($avatar));
+                        $success = 'HUD pairing code generated. Send it privately to the verified avatar.';
+                        break;
                     case 'distribute':
                         if ($state !== 'current') {
                             throw new RuntimeException('Current schema required.');
@@ -109,6 +118,7 @@ final class slcom extends controller
             'commands' => $state === 'current' ? $model->get_commands() : [],
             'subscribers' => $state === 'current' ? $model->get_subscribers() : [],
             'subscriber_count' => $state === 'current' ? $model->subscriber_count() : 0,
+            'hud_token' => $hud_token,
             'csrf_token' => $this->csrf_token(),
             'error' => $error,
             'success' => $success,
@@ -130,6 +140,69 @@ final class slcom extends controller
                 $this->deny();
         }
     }
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /** Avatar-scoped HUD credential, separate from relay authentication. */
+    private function hud_token(string $avatar): string
+    {
+        $secret = $this->relay_secret();
+        if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY') {
+            throw new RuntimeException('Private key not configured.');
+        }
+        return hash_hmac('sha256', 'slcom:hud:v1:' . $avatar, $secret);
+    }
+
+    /** Public HUD endpoint; only avatar-scoped operations are permitted. */
+    public function hud(array $params = []): never
+    {
+        if ($params !== []
+            || !in_array(strtolower($_SERVER['HTTPS'] ?? ''), ['on', '1'], true)
+            || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+            || ($_SERVER['HTTP_X_SECONDLIFE_SHARD'] ?? '') !== 'Production'
+            || !$this->valid_uuid($_SERVER['HTTP_X_SECONDLIFE_OBJECT_KEY'] ?? '')
+            || !$this->valid_uuid($_SERVER['HTTP_X_SECONDLIFE_OWNER_KEY'] ?? '')
+            || strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+            $this->deny();
+        }
+        $avatar = strtolower($_SERVER['HTTP_X_SECONDLIFE_OWNER_KEY']);
+        $request = $this->read_request();
+        $action = $request['action'];
+        $token = $_SERVER['HTTP_X_SLCOM_HUD'] ?? '';
+        try {
+            if (!hash_equals($this->hud_token($avatar), $token)) {
+                $this->deny();
+            }
+            $model = $this->model('slcom_model');
+            if ($model->databaseState() !== 'current') {
+                $this->respond(['status' => 'error', 'service' => 'SLCOM-HUD'], 503);
+            }
+            if (in_array($action, ['subscribe', 'unsubscribe'], true)) {
+                $id = $request['id'] ?? null;
+                if (!is_string($id) || !$this->valid_uuid($id)) {
+                    $this->deny();
+                }
+                $model->set_subscription($avatar, strtolower($id), $action === 'subscribe');
+            } elseif ($action !== 'menu' && $action !== 'status') {
+                $this->deny();
+            }
+            $subscribed = $model->subscription_status($avatar);
+            $this->respond([
+                'status' => 'success',
+                'service' => 'SLCOM-HUD',
+                'action' => $action,
+                'subscribed' => $subscribed,
+                'menu' => [
+                    ['label' => $subscribed ? 'Unsubscribe' : 'Subscribe',
+                     'action' => $subscribed ? 'unsubscribe' : 'subscribe'],
+                    ['label' => 'Status', 'action' => 'status'],
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            error_log('[SLCOM] HUD request failed: ' . get_class($exception));
+            $this->respond(['status' => 'error', 'service' => 'SLCOM-HUD'], 500);
+        }
+    }
+    /* [End AI:GPT-6.2] */
 
     /** Fail closed unless the transport and shared credential are valid. */
     private function authenticate(): void

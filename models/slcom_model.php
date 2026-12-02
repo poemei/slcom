@@ -5,11 +5,11 @@ declare(strict_types=1);
 /** Relay persistence and module-owned database lifecycle. */
 final class slcom_model extends model
 {
-    private const VERSION = '1.0.2';
-    private const SCHEMA_VERSION = '1.0.1';
+    private const VERSION = '1.0.3';
+    private const SCHEMA_VERSION = '1.0.2';
     private const STATE_TABLE = 'slcom_schema';
     private const RELAY_TABLE = 'slcom_relays';
-    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE, 'slcom_commands'];
+    private const TABLES = [self::STATE_TABLE, self::RELAY_TABLE, 'slcom_commands', 'slcom_subscribers'];
 
     /** Return module information. */
     public function getModuleInformation(): array
@@ -36,7 +36,7 @@ final class slcom_model extends model
             return 'invalid';
         }
         if ($current === self::SCHEMA_VERSION) {
-            return $this->tableExists('slcom_commands') ? 'current' : 'invalid';
+            return $this->tableExists('slcom_commands') && $this->tableExists('slcom_subscribers') ? 'current' : 'invalid';
         }
         return $this->patchFile($current, self::SCHEMA_VERSION) !== null ? 'update' : 'invalid';
     }
@@ -78,6 +78,7 @@ final class slcom_model extends model
         if ($this->databaseState() !== 'current') {
             throw new RuntimeException('SLCOM database schema must be current.');
         }
+        $this->query('DELETE FROM slcom_subscribers');
         $this->query('DELETE FROM slcom_relays');
     }
 
@@ -174,6 +175,36 @@ final class slcom_model extends model
              FROM slcom_commands c JOIN slcom_relays r ON r.id = c.relay_id
              ORDER BY c.created_at DESC, c.command_uuid DESC LIMIT 50'
         ) ?: [];
+    }
+    /* [End AI:GPT-6.2] */
+
+    /* [AI:GPT-6.2 | 2026-12-02] */
+    /** Apply explicit subscription state; retry of the same request is idempotent. */
+    public function set_subscription(string $avatar, string $request, bool $subscribed): void
+    {
+        $this->query(
+            'INSERT INTO slcom_subscribers (avatar_uuid, subscribed, last_request_uuid, created_at, updated_at)
+             VALUES (:avatar, :subscribed, :request, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+             ON DUPLICATE KEY UPDATE
+                 updated_at = IF(last_request_uuid = VALUES(last_request_uuid), updated_at, UTC_TIMESTAMP()),
+                 subscribed = IF(last_request_uuid = VALUES(last_request_uuid), subscribed, VALUES(subscribed)),
+                 last_request_uuid = VALUES(last_request_uuid)',
+            ['avatar' => $avatar, 'subscribed' => $subscribed ? 1 : 0, 'request' => $request]
+        );
+    }
+
+    /** List current subscribers and explicit opt-outs for administration. */
+    public function get_subscribers(): array
+    {
+        return $this->fetchAll('SELECT avatar_uuid, subscribed, created_at, updated_at
+            FROM slcom_subscribers ORDER BY updated_at DESC, avatar_uuid') ?: [];
+    }
+
+    /** Count active subscriptions. */
+    public function subscriber_count(): int
+    {
+        $row = $this->fetch('SELECT COUNT(*) AS total FROM slcom_subscribers WHERE subscribed = 1');
+        return (int) ($row['total'] ?? 0);
     }
     /* [End AI:GPT-6.2] */
 

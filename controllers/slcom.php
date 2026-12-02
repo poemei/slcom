@@ -23,6 +23,7 @@ final class slcom extends controller
         $state = $model->databaseState();
         $error = null;
         $success = null;
+        $ping_stage = 'administrative validation';
 
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $this->require_csrf();
@@ -41,7 +42,7 @@ final class slcom extends controller
                         if ($id === false || $id === null) {
                             throw new RuntimeException('Invalid relay ID.');
                         }
-                        $this->ping_relay($model, $id);
+                        $this->ping_relay($model, $id, $ping_stage);
                         $success = 'Authenticated relay PONG verified.';
                         break;
                     case 'install_sql':
@@ -68,7 +69,12 @@ final class slcom extends controller
                 }
             } catch (Throwable $exception) {
                 error_log('[SLCOM] Administrative operation failed: ' . get_class($exception));
-                $error = 'Administrative operation could not be completed.';
+                $error = $action === 'ping_relay'
+                    ? 'Relay ping failed: ' . $ping_stage . ' (' . get_class($exception) . ').'
+                    : 'Administrative operation could not be completed.';
+                if ($action === 'ping_relay') {
+                    error_log('[SLCOM] ' . $error);
+                }
                 $success = null;
             }
             $state = $model->databaseState();
@@ -137,12 +143,14 @@ final class slcom extends controller
     }
 
     /** Send an authenticated, destination-pinned ping to a registered relay. */
-    private function ping_relay(object $model, int $id): void
+    private function ping_relay(object $model, int $id, string &$stage): void
     {
+        $stage = 'private credential configuration';
         $secret = $this->relay_secret();
         if ($secret === '' || $secret === 'YOUR_PRIVATE_API_KEY') {
             throw new RuntimeException('Private key not configured.');
         }
+        $stage = 'relay database lookup';
         $relay = null;
         foreach ($model->get_relays() as $record) {
             if ((int) $record['id'] === $id) {
@@ -150,38 +158,45 @@ final class slcom extends controller
                 break;
             }
         }
+        $stage = 'registered endpoint / UUID / shard validation';
         $endpoint = $relay['endpoint'] ?? null;
         $target = $relay['object_uuid'] ?? '';
         if (!$this->valid_endpoint($endpoint) || !$this->valid_uuid($target)
             || ($relay['shard'] ?? '') !== 'Production') {
             throw new RuntimeException('Relay endpoint not registered.');
         }
+        $stage = 'heartbeat freshness validation';
         $last = strtotime(($relay['last_seen'] ?? '') . ' UTC');
         if ($last === false || time() - $last > 180 || $last > time() + 30) {
             throw new RuntimeException('Relay registration is stale.');
         }
 
         // Resolve and pin a public IPv4 address; do not follow redirects or proxies.
+        $stage = 'DNS IPv4 resolution';
         $host = parse_url($endpoint, PHP_URL_HOST);
         $addresses = gethostbynamel($host);
         if (!$addresses) {
             throw new RuntimeException('Relay DNS resolution failed.');
         }
+        $stage = 'public IPv4 destination validation';
         foreach ($addresses as $address) {
             if (!filter_var($address, FILTER_VALIDATE_IP,
                 FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)) {
                 throw new RuntimeException('Non-public relay destination.');
             }
         }
+        $stage = 'HMAC request construction';
         $nonce = bin2hex(random_bytes(16));
         $signed = time() . '|' . $nonce . '|' . $target . '|ping';
         $body = $signed . '|' . base64_encode(hash_hmac('sha256', $signed, $secret, true));
         $reply = '';
+        $stage = 'PHP cURL initialization';
         $curl = curl_init($endpoint);
         if ($curl === false) {
             throw new RuntimeException('Unable to initialize relay transport.');
         }
-        curl_setopt_array($curl, [
+        $stage = 'cURL secure transport configuration';
+        $configured = curl_setopt_array($curl, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => ['Content-Type: text/plain'],
@@ -202,12 +217,26 @@ final class slcom extends controller
                 return strlen($chunk);
             },
         ]);
+        if (!$configured) {
+            throw new RuntimeException('Secure transport configuration failed.');
+        }
+        $stage = 'outbound HTTPS request';
         $ok = curl_exec($curl);
+        $errno = curl_errno($curl);
         $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         unset($curl);
+        if ($ok === false) {
+            $stage = 'outbound HTTPS transport (cURL error ' . $errno . ')';
+            throw new RuntimeException('Relay transport failed.');
+        }
+        if ($status !== 200) {
+            $stage = 'relay HTTP response (HTTP ' . $status . ')';
+            throw new RuntimeException('Relay rejected request.');
+        }
+        $stage = 'PONG HMAC / nonce / UUID verification';
         $expected = 'pong|' . $nonce . '|' . $target;
         $expected .= '|' . base64_encode(hash_hmac('sha256', $expected, $secret, true));
-        if ($ok === false || $status !== 200 || !hash_equals($expected, $reply)) {
+        if (!hash_equals($expected, $reply)) {
             throw new RuntimeException('Relay PONG verification failed.');
         }
     }

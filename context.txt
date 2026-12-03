@@ -40,3 +40,6 @@ HUD v1.0.0 and explicit /slcom/hud route implemented. Server-driven subscription
 
 2026-12-02 — SIMPLIFIED HUD
 User directed removal of HUD manual setup/pairing and requested server UUID output. communications.lsl v1.0.6 prints object UUID at startup and owner touch. hud.lsl v1.0.1 sends configured relay UUID and uses owner metadata automatically; controller checks registered Production relay, pairing form removed. Existing relay UUID preconfigured from user-supplied listing. Public UUID is not authentication; spoofed HTTP owner headers can impersonate subscribers, so public deployment is not identity-secure. Private relay authentication unchanged. No schema changes. Source read-back verified; runtime pending.
+
+2026-12-02 — LIVE SUBSCRIPTION AND DISTRIBUTION / DISCORD
+User confirmed schema updated, subscribed avatar row persisted at 2026-12-03 00:17:19 UTC, and received Sparkles ENT Relay test IM at 16:20:31 SL time. HUD v1.0.3 adds generic server-supplied HTTPS open_url menu actions using llLoadURL; PHP supplies Discord invite https://discord.gg/QnbT5fAPcx. User must accept Discord invitation. No schema or relay changes. Discord code committed and read-back verified, runtime test pending.

@@ -188,6 +188,7 @@ final class slcom extends controller
                     ['label' => $subscribed ? 'Unsubscribe' : 'Subscribe',
                      'action' => $subscribed ? 'unsubscribe' : 'subscribe'],
                     ['label' => 'Status', 'action' => 'status'],
+                    ['label' => 'Discord', 'action' => 'open_url', 'url' => 'https://discord.gg/QnbT5fAPcx'],
                 ],
             ]);
         } catch (Throwable $exception) {

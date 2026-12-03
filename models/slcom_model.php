@@ -23,25 +23,38 @@ final class slcom_model extends model
         ];
     }
 
-    /** Determine schema state. */
+    /** Determine schema state; supported additive releases are repairable in admin. */
     public function databaseState(): string
     {
-        foreach ([self::STATE_TABLE, self::RELAY_TABLE] as $table) {
-            if (!$this->tableExists($table)) {
-                return 'missing';
-            }
+        $hasState = $this->tableExists(self::STATE_TABLE);
+        if (!$hasState) {
+            return 'missing';
         }
         $current = $this->schemaVersion();
-        if ($current === null) {
+        if ($current === null || version_compare($current, self::SCHEMA_VERSION, '>')) {
             return 'invalid';
         }
-        if ($current === self::SCHEMA_VERSION) {
-            return $this->tableExists('slcom_commands') && $this->tableExists('slcom_subscribers') && $this->tableExists('slcom_distribution') ? 'current' : 'invalid';
+        if (!in_array($current, ['1.0.0', '1.0.1', '1.0.2', '1.0.3'], true)) {
+            return 'invalid';
         }
-        return $this->patchFile($current, self::SCHEMA_VERSION) !== null ? 'update' : 'invalid';
+        if ($current !== self::SCHEMA_VERSION || !$this->allTablesExist()) {
+            return 'update';
+        }
+        return 'current';
     }
 
-    /** Install missing schema without deleting relay records. */
+    /** Verify every required module table. */
+    private function allTablesExist(): bool
+    {
+        foreach (self::TABLES as $table) {
+            if (!$this->tableExists($table)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Install missing schema without deleting existing records. */
     public function installSchema(): void
     {
         if ($this->databaseState() !== 'missing') {
@@ -53,18 +66,20 @@ final class slcom_model extends model
         }
     }
 
-    /** Execute an exact-version migration. */
+    /**
+     * Upgrade or repair the known additive 1.0.x schemas.
+     * Existing tables and records are preserved by CREATE TABLE IF NOT EXISTS.
+     * Future column changes must have explicit migrations.
+     */
     public function updateSchema(): void
     {
         if ($this->databaseState() !== 'update') {
             throw new RuntimeException('No SLCOM schema update is required.');
         }
-        $current = $this->schemaVersion();
-        $patch = $current === null ? null : $this->patchFile($current, self::SCHEMA_VERSION);
-        if ($patch === null) {
-            throw new RuntimeException('No valid SLCOM migration path exists.');
+        $this->executeSqlFile(__DIR__ . '/../sql/schema.sql');
+        if (!$this->allTablesExist()) {
+            throw new RuntimeException('Required SLCOM tables are missing after update.');
         }
-        $this->executeSqlFile($patch);
         $this->query('UPDATE slcom_schema SET schema_version = :version WHERE id = 1',
             ['version' => self::SCHEMA_VERSION]);
         if ($this->databaseState() !== 'current') {
@@ -305,17 +320,6 @@ final class slcom_model extends model
     private function validVersion(string $version): bool
     {
         return preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $version) === 1;
-    }
-
-    /** Resolve an exact migration path. */
-    private function patchFile(string $current, string $target): ?string
-    {
-        if (!$this->validVersion($current) || !$this->validVersion($target)
-            || !version_compare($current, $target, '<')) {
-            return null;
-        }
-        $file = __DIR__ . '/../sql/patches/' . $current . '-to-' . $target . '.sql';
-        return is_file($file) && !is_link($file) ? $file : null;
     }
 
     /** Execute the module's simple semicolon-delimited SQL files. */

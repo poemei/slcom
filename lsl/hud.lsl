@@ -1,6 +1,6 @@
 /*
  * Sparkles Entertainment
- * hud.lsl v1.0.2
+ * hud.lsl v1.0.3
  * HTTPS subscription client with fixed relay identifier.
  */
 // [AI:GPT-6.2 | 2026-12-02]
@@ -13,6 +13,7 @@ key requestID = NULL_KEY;
 integer requestStarted;
 list labels;
 list actions;
+list urls;
 
 closeMenu()
 {
@@ -74,7 +75,18 @@ default
         closeMenu();
         if (message == "Close") return;
         integer pos = llListFindList(labels, [message]);
-        if (pos != -1) sendRequest(llList2String(actions, pos));
+        if (pos != -1)
+        {
+            string action = llList2String(actions, pos);
+            if (action == "open_url")
+            {
+                string url = llList2String(urls, pos);
+                if (llSubStringIndex(url, "https://") == 0)
+                    llLoadURL(llGetOwner(), "Open " + message + "?", url);
+                else llOwnerSay("Sparkles: Invalid link.");
+            }
+            else sendRequest(action);
+        }
     }
     timer()
     {
@@ -110,6 +122,7 @@ default
         if (llJsonGetValue(body, ["subscribed"]) == JSON_TRUE) stateText = "Subscribed";
         labels = [];
         actions = [];
+        urls = [];
         integer i;
         for (i = 0; i < 11; ++i)
         {
@@ -121,6 +134,7 @@ default
             {
                 labels += [label];
                 actions += [action];
+                urls += [llJsonGetValue(body, ["menu", i, "url"])];
             }
         }
         @menuDone;
